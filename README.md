@@ -7,7 +7,7 @@ customer collects it.
 *Itafika* is Swahili for "it will arrive".
 
 - Website: <https://itafika-tuu.pages.dev>
-- API: `https://itafika-api.emcie4.workers.dev`
+- API: `https://itafika-tuu.pages.dev/v1`
 - [What works today, and what doesn't](docs/status.md)
 
 ## Try it
@@ -15,7 +15,7 @@ customer collects it.
 No key or account is needed.
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
+curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
   -H 'content-type: application/json' \
   -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
 ```

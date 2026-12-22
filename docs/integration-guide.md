@@ -7,7 +7,7 @@ and follows the parcel. It takes four calls.
 
 ## Before you start
 
-- The address is `https://itafika-api.emcie4.workers.dev`. You don't need a key or an account.
+- The address is `https://itafika-tuu.pages.dev`. You don't need a key or an account.
 - **Call it from your server, not from the customer's browser.** Browsers block calls from other
   websites to this API.
 - One internet address can look up 120 prices a minute. All your customers share that limit if
@@ -19,7 +19,7 @@ and follows the parcel. It takes four calls.
 Itafika uses places such as offices and stages instead of street addresses. Search by name:
 
 ```bash
-curl "https://itafika-api.emcie4.workers.dev/v1/zones/search?q=Nakuru"
+curl "https://itafika-tuu.pages.dev/v1/zones/search?q=Nakuru"
 ```
 
 ```json
@@ -35,7 +35,7 @@ serves its own. Your starting place matters too: use `ZONE_NBI_CBD_01` in Nairob
 your town's bus offices until one returns prices. To see who serves a town, call `/v1/options` with the town:
 
 ```bash
-curl "https://itafika-api.emcie4.workers.dev/v1/options?origin_zone_id=ZONE_NBI_CBD_01&destination_town=Nakuru"
+curl "https://itafika-tuu.pages.dev/v1/options?origin_zone_id=ZONE_NBI_CBD_01&destination_town=Nakuru"
 ```
 
 It needs no weight. Its prices are only a starting point, so get the real one in the next step.
@@ -45,7 +45,7 @@ It needs no weight. Its prices are only a starting point, so get the real one in
 Send where the parcel starts, where it goes and its weight:
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
+curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
   -H 'content-type: application/json' \
   -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
 ```
@@ -89,7 +89,7 @@ customer, and offer another way to deliver.
 When the customer pays, send the quote they picked and your own order number:
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries \
+curl -X POST https://itafika-tuu.pages.dev/v1/deliveries \
   -H 'content-type: application/json' \
   -d '{
     "quote_id": "qt_3eb593ca03cd42dcaa570780",
@@ -121,7 +121,7 @@ which is optional.
 yourself, then record the answer:
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/events \
+curl -X POST https://itafika-tuu.pages.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/events \
   -H 'content-type: application/json' \
   -d '{"status":"booking_confirmed"}'
 ```
@@ -135,7 +135,7 @@ booking is cancelled and you can get a new quote.
 ## 4. Track
 
 ```bash
-curl https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/track
+curl https://itafika-tuu.pages.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/track
 ```
 
 ```json

@@ -21,7 +21,7 @@ the booking is cancelled.**
 List the bookings waiting for you:
 
 ```bash
-curl "https://itafika-api.emcie4.workers.dev/v1/provider/bookings?status=pending" \
+curl "https://itafika-tuu.pages.dev/v1/provider/bookings?status=pending" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -46,10 +46,10 @@ shares them on that page.
 Then accept it, or reject it with a reason:
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/provider/bookings/{id}/accept \
+curl -X POST https://itafika-tuu.pages.dev/v1/provider/bookings/{id}/accept \
   -H "Authorization: Bearer $TOKEN"
 
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/provider/bookings/{id}/reject \
+curl -X POST https://itafika-tuu.pages.dev/v1/provider/bookings/{id}/reject \
   -H "Authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   -d '{"note":"No bus on that day"}'
@@ -62,7 +62,7 @@ Rejecting cancels the delivery.
 After you accept, send each step as it happens:
 
 ```bash
-curl -X POST https://itafika-api.emcie4.workers.dev/v1/provider/bookings/{id}/events \
+curl -X POST https://itafika-tuu.pages.dev/v1/provider/bookings/{id}/events \
   -H "Authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   -d '{"status":"in_transit"}'

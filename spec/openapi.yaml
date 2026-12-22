@@ -21,7 +21,7 @@ info:
 servers:
   - url: http://localhost:8787
     description: Your computer
-  - url: https://itafika-api.emcie4.workers.dev
+  - url: https://itafika-tuu.pages.dev
     description: Live API
 
 tags:
