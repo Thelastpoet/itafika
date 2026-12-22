@@ -1,4 +1,4 @@
-import type { ReferenceExport } from "@itafika/core";
+import type { ListedNames, ReferenceExport } from "@itafika/core";
 
 export interface ProviderRow {
   id: string;
@@ -30,6 +30,7 @@ export interface RateRow {
   source: string;
 }
 
+/** The full lists. Only the review page gets them (ADR 0030). */
 export interface ReferenceData {
   providers: ProviderRow[];
   zones: ZoneRow[];
@@ -48,10 +49,10 @@ export function toReferenceData({ tables }: ReferenceExport): ReferenceData {
 }
 
 export interface PortalContext {
-  /** Null until the delivery data has loaded. */
-  reference: ReferenceData | null;
-  referenceError: string | null;
-  refreshReference: () => Promise<void>;
+  /** The names the forms offer. Null until they have loaded. */
+  names: ListedNames | null;
+  namesError: string | null;
+  refreshNames: () => Promise<void>;
   contributorName: string;
   setContributorName: (name: string) => void;
   /** What the contributor just sent, for the thank-you page. */

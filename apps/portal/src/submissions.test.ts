@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { safeLink } from "./format.js";
-import { countyOf, findProvider, findZone, rateDraft, zonesByUse } from "./submissions.js";
+import { countyOf, findProvider, findZone, rateDraft } from "./submissions.js";
 
 const values = {
   provider_id: "mololine",
@@ -14,29 +14,15 @@ const values = {
   collection_type: "office_pickup",
   source: " desk call ",
 };
-const listed = {
-  provider_id: "mololine",
-  origin_zone_id: "ZONE_NBI_CBD_01",
-  destination_zone_id: "ZONE_NKR_MAIN",
-  base_cost_kes: 400,
-  cost_per_kg_kes: 0,
-  est_time: "3 hours",
-  max_weight_kg: 20,
-  source: "seed-illustrative",
-};
 
 describe("rateDraft", () => {
   it("sends a price for a listed route as an update, so it can be approved", () => {
-    expect(rateDraft(values, [listed]).operation).toBe("update");
-  });
-
-  it("sends a new route as a create, including the opposite direction", () => {
-    const reverse = { ...listed, origin_zone_id: listed.destination_zone_id, destination_zone_id: listed.origin_zone_id };
-    expect(rateDraft(values, [reverse]).operation).toBe("create");
+    expect(rateDraft(values, true).operation).toBe("update");
+    expect(rateDraft(values, false).operation).toBe("create");
   });
 
   it("trims text and turns a blank weight limit into null", () => {
-    expect(rateDraft(values, []).payload).toMatchObject({ est_time: "3 hours", source: "desk call", base_cost_kes: 450, max_weight_kg: null });
+    expect(rateDraft(values, false).payload).toMatchObject({ est_time: "3 hours", source: "desk call", base_cost_kes: 450, max_weight_kg: null });
   });
 });
 
@@ -55,25 +41,6 @@ describe("countyOf", () => {
     expect(countyOf("eldoret", zones)).toBe("Uasin Gishu");
     expect(countyOf("Kisii ", zones)).toBe("Kisii");
     expect(countyOf("Naivasha", zones)).toBeUndefined();
-  });
-});
-
-describe("zonesByUse", () => {
-  it("puts the busiest town first, and its busiest place first", () => {
-    const zone = (id: string, town: string) => ({ id, name: id, town, county: town, type: "stage" });
-    const rate = (origin_zone_id: string, destination_zone_id: string) => ({
-      provider_id: "p",
-      origin_zone_id,
-      destination_zone_id,
-      base_cost_kes: 1,
-      cost_per_kg_kes: 0,
-      est_time: "1 day",
-      max_weight_kg: null,
-      source: "x",
-    });
-    const zones = [zone("thika", "Thika"), zone("nbi1", "Nairobi"), zone("nbi2", "Nairobi")];
-    expect(zonesByUse({ zones, rates: [rate("nbi2", "thika"), rate("nbi2", "nbi1")] }).map(({ id }) => id)).toEqual(["nbi2", "nbi1", "thika"]);
-    expect(zonesByUse({ zones, rates: [rate("nbi2", "thika"), rate("nbi2", "nbi1"), { ...rate("nbi1", "thika"), provider_id: "own" }] }, "own")[0]!.id).toBe("nbi1");
   });
 });
 

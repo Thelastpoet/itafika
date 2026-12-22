@@ -30,7 +30,7 @@ Open [packages/worker/wrangler.jsonc](../packages/worker/wrangler.jsonc).
 
 Find `database_id` and paste the ID you just copied.
 
-Then create the R2 bucket that holds the daily reference export:
+Then create the private R2 bucket that holds the daily backup of the reference data:
 
 ```bash
 pnpm --filter @itafika/worker exec wrangler r2 bucket create itafika-reference-exports
@@ -47,14 +47,16 @@ pnpm --filter @itafika/worker db:migrate:remote
 ## Step 4: Add Reference Data (Seed)
 
 > **Only seed a new database.** The seed deletes every zone, provider, mode, rate and
-> freshness date and reloads them from `spec/data/`. Changes that moderators approved
+> freshness date and reloads them from your own lists. Changes that moderators approved
 > online are lost, and it fails if a provider account or booking uses a provider that is
 > not in the CSV files.
 
-To fill your database with the current seed reference data for zones, providers, modes,
-routes, rates, and freshness, run:
+`spec/data/` is only a sample. Put your own lists in a private folder, in the format
+[`SCHEMA.md`](../spec/data/SCHEMA.md) describes, and point `ITAFIKA_DATA_DIR` at it. The command
+stops if you don't:
 
 ```bash
+export ITAFIKA_DATA_DIR=/path/to/your/lists   # PowerShell: $env:ITAFIKA_DATA_DIR = "C:\path\to\your\lists"
 pnpm --filter @itafika/worker db:seed:remote
 ```
 

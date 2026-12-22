@@ -86,7 +86,7 @@ Because Itafika is open source, you are never "locked in." You can use the defau
 
 Itafika has two main parts: the **rules (the standard)** and a **working API**.
 
-The **standard** defines the API design, how to connect new providers, and the open dataset. Anyone can use these rules to build their own version of Itafika.
+The **standard** defines the API design, how to connect new providers, and the format of the data. Anyone can use these rules to build their own version of Itafika.
 
 The **working API** runs on Cloudflare. When it receives a request, it checks the database for locations and rates, finds the best options, and returns them to the shop.
 

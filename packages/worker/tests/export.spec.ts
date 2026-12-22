@@ -3,11 +3,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   exportReferenceData,
-  readReferenceExportSnapshot,
   referenceExportArchiveKey,
   writeReferenceExportSnapshot,
 } from "../src/export-service.js";
 import { safeUtcTimestampKey } from "../src/policy.js";
+import { accessToken } from "./access.js";
 
 class MemoryBucket {
   #objects = new Map<string, string>();
@@ -39,9 +39,16 @@ beforeAll(async () => {
   ]);
 });
 
-describe("public export", () => {
-  it("includes export metadata, row counts, and only allowlisted tables", async () => {
-    const res = await SELF.fetch("https://api.itafika.dev/v1/export");
+describe("the full lists", () => {
+  it("are not public", async () => {
+    for (const path of ["/v1/export", "/v1/export/latest", "/v1/rates"]) {
+      expect((await SELF.fetch(`https://api.itafika.dev${path}`)).status, path).toBe(404);
+    }
+    expect((await SELF.fetch("https://api.itafika.dev/review/data")).status).toBe(401);
+  });
+
+  it("give the reviewer metadata, row counts, and only allowlisted tables", async () => {
+    const res = await SELF.fetch("https://api.itafika.dev/review/data", { headers: { "cf-access-jwt-assertion": await accessToken() } });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       export_version: number;
@@ -60,13 +67,6 @@ describe("public export", () => {
     expect(body.row_counts.rates).toBeGreaterThan(0);
   });
 
-  it("returns 503 before the first generated snapshot exists", async () => {
-    const res = await SELF.fetch("https://api.itafika.dev/v1/export/latest");
-    expect(res.status).toBe(503);
-    const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("export_unavailable");
-  });
-
   it("writes the latest and archive snapshot keys", async () => {
     const bucket = new MemoryBucket();
     const generatedAt = "2026-06-22T02:10:00.000Z";
@@ -76,10 +76,7 @@ describe("public export", () => {
     await writeReferenceExportSnapshot(bucket as never, snapshot, archiveKey);
 
     expect(bucket.keys()).toEqual(["reference/archive/2026-06-22T02-10-00Z.json", "reference/latest.json"]);
-    await expect(readReferenceExportSnapshot(bucket as never)).resolves.toMatchObject({
-      export_version: 1,
-      generated_at: generatedAt,
-      source: "itafika-d1",
-    });
+    const latest = await bucket.get("reference/latest.json");
+    expect(JSON.parse(await latest!.text())).toMatchObject({ export_version: 1, generated_at: generatedAt, source: "itafika-d1" });
   });
 });

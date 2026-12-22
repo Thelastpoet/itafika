@@ -1,4 +1,4 @@
-import type { ReferenceData } from "./types.js";
+import type { ProviderRow, ZoneRow } from "./types.js";
 
 export function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
@@ -6,13 +6,13 @@ export function formatDate(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-KE", { dateStyle: "medium" });
 }
 
-export function zoneName(reference: ReferenceData | null, id: unknown): string {
-  const zone = reference?.zones.find((row) => row.id === id);
+export function zoneName(reference: { zones: readonly ZoneRow[] }, id: unknown): string {
+  const zone = reference.zones.find((row) => row.id === id);
   return zone ? `${zone.name}, ${zone.town}` : String(id);
 }
 
-export function providerName(reference: ReferenceData | null, id: unknown): string {
-  return reference?.providers.find((row) => row.id === id)?.name ?? String(id);
+export function providerName(reference: { providers: readonly ProviderRow[] }, id: unknown): string {
+  return reference.providers.find((row) => row.id === id)?.name ?? String(id);
 }
 
 export function priceText(base: number, perKg: number): string {

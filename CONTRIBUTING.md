@@ -11,22 +11,15 @@ Also read [`docs/engineering-principles.md`](docs/engineering-principles.md). It
 
 ## 1. Contribute data (no code required)
 
-This is the most useful thing most people can do. Two kinds of data:
-
-**Zones & stages**: a hub, stage, or area we don't list yet, with a human-readable name, type, and approximate coordinates.
-
-**Rates**: what a provider charges to move a package between two zones (base cost + cost-per-kg, and a rough delivery time).
-
-How:
-
-1. Open the dataset under [`spec/data/`](spec/data/) and read [`spec/data/SCHEMA.md`](spec/data/SCHEMA.md) so your entry matches the format.
-2. Add or correct rows.
-3. Run `pnpm data:validate`.
-4. Open a pull request. In the description, say **how you know** the rate (you ship this route weekly, you called the SACCO, you're an agent, etc.). That source is what keeps the dataset trustworthy.
+This is the most useful thing most people can do. Add a price, a place or a transporter at
+<https://itafika-tuu.pages.dev/contribute/>. You don't need an account. Say **how you know** it,
+because that is what makes the data trustworthy.
 
 Rates drift. Correcting a stale rate is just as valuable as adding a new one.
 
-If you want a worked example, read [`docs/contribute-data.md`](docs/contribute-data.md).
+The data is not kept in this repository; [`spec/data/`](spec/data/) is only a sample. What you
+send is covered by the [data terms](DATA-TERMS.md). For more, read
+[`docs/contribute-data.md`](docs/contribute-data.md).
 
 ## 2. Contribute a provider adapter
 
@@ -62,9 +55,8 @@ If you are making a contract change, use [`docs/spec-change-checklist.md`](docs/
 ## Pull request checklist
 
 - [ ] If it touches the API surface, `spec/openapi.yaml` is updated and an ADR is added/linked.
-- [ ] Data entries follow [`spec/data/SCHEMA.md`](spec/data/SCHEMA.md) and include provenance.
 - [ ] If you add adapter code, it follows `LogisticsProviderInterface` and includes tests with the contribution.
-- [ ] You agree to license your contribution under the project's [MIT License](LICENSE).
+- [ ] You agree to license your code under the project's [MIT License](LICENSE).
 
 ## Getting help
 

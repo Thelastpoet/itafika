@@ -7,9 +7,13 @@ info:
 
     Itafika gives any online shop a single interface to quote delivery options,
     create provider handoff state, moderate reference-data updates online,
-    export reference data publicly, and track delivery state across riders,
-    matatu/bus SACCOs, and couriers, with Kenyan locations modelled
-    as zones and stages rather than street addresses.
+    and track delivery state across riders, matatu/bus SACCOs, and couriers,
+    with Kenyan locations modelled as zones and stages rather than street
+    addresses.
+
+    The code and this contract are MIT licensed. The data the hosted API returns
+    is free to look up under the [data terms](https://github.com/Thelastpoet/itafika/blob/main/DATA-TERMS.md),
+    and may not be copied in bulk.
 
     This document is the **canonical Phase 2 contract**. The Cloudflare Worker
     reference implementation in `packages/` is generated against it. Any change
@@ -28,7 +32,7 @@ tags:
   - name: Zones
     description: Locations such as CBD hubs, upcountry stages, and residential areas.
   - name: Dataset
-    description: Metadata about the currently loaded open dataset.
+    description: Metadata about the currently loaded dataset.
   - name: Discovery
     description: |
       Browse delivery options for a destination area before committing to an exact
@@ -37,8 +41,8 @@ tags:
     description: Delivery options and prices between two zones.
   - name: Deliveries
     description: Booking a chosen quote and tracking it.
-  - name: Exports
-    description: Public reference-data export snapshots.
+  - name: Contributions
+    description: What the contribution form needs to offer choices and spot duplicates.
   - name: Moderation
     description: Online reference-data submission and review flows.
   - name: Provider
@@ -211,6 +215,8 @@ paths:
                         town: Nyeri
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyLookups'
 
   /v1/modes:
     get:
@@ -295,6 +301,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/TooManyLookups'
 
   /v1/deliveries:
     post:
@@ -418,34 +426,45 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /v1/export:
+  /v1/names:
     get:
-      tags: [Exports]
-      summary: Fetch the current public reference export
-      operationId: getReferenceExport
+      tags: [Contributions]
+      summary: List the names the contribution form offers
+      description: Places, transporters and transport types, most used first. The full price list is not published (ADR 0030).
+      operationId: listNames
       responses:
         '200':
-          description: Public reference-data snapshot with metadata and row counts.
+          description: The names, and one listed price to show as an example.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ReferenceExport' }
+              schema: { $ref: '#/components/schemas/ListedNames' }
 
-  /v1/export/latest:
+  /v1/listed-price:
     get:
-      tags: [Exports]
-      summary: Fetch the latest generated export snapshot
-      operationId: getLatestReferenceExport
+      tags: [Contributions]
+      summary: Look up one transporter's listed price on one route
+      operationId: getListedPrice
+      parameters:
+        - { name: provider_id, in: query, required: true, schema: { type: string } }
+        - { name: origin_zone_id, in: query, required: true, schema: { type: string } }
+        - { name: destination_zone_id, in: query, required: true, schema: { type: string } }
       responses:
         '200':
-          description: Latest generated export snapshot.
+          description: The listed price, or null when none is listed.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ReferenceExport' }
-        '503':
-          description: No generated snapshot exists yet.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+              schema:
+                type: object
+                properties:
+                  price:
+                    oneOf:
+                      - { $ref: '#/components/schemas/ListedPrice' }
+                      - { type: 'null' }
+                required: [price]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyLookups'
 
   /v1/submissions:
     post:
@@ -480,6 +499,23 @@ paths:
 
   # Everything under /review is private: Cloudflare Access signs the reviewer in, and the
   # Worker checks the token Access adds (ADR 0029). POST is accepted only from the same origin.
+  /review/data:
+    get:
+      tags: [Moderation]
+      summary: Get the full lists for the review page
+      operationId: getReferenceExport
+      responses:
+        '200':
+          description: Every reference table with metadata and row counts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReferenceExport' }
+        '401':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The reviewer is not signed in through Cloudflare Access.
+
   /review/submissions:
     get:
       tags: [Moderation]
@@ -1327,6 +1363,67 @@ components:
           maxLength: 500
       required: [status]
 
+    ListedPrice:
+      type: object
+      properties:
+        base_cost_kes: { type: integer }
+        cost_per_kg_kes: { type: integer }
+      required: [base_cost_kes, cost_per_kg_kes]
+
+    ListedNames:
+      type: object
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              type: { type: string }
+              town: { type: string }
+              county: { type: string }
+            required: [id, name, type, town, county]
+        providers:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              type: { type: string }
+            required: [id, name, type]
+        modes:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+            required: [id, label]
+        example:
+          description: One listed price between the two busiest towns, or null when there is none.
+          oneOf:
+            - type: object
+              properties:
+                transporter: { type: string }
+                from: { $ref: '#/components/schemas/NamedPlace' }
+                to: { $ref: '#/components/schemas/NamedPlace' }
+                base_cost_kes: { type: integer }
+                cost_per_kg_kes: { type: integer }
+                est_time: { type: string }
+                source: { type: string }
+              required: [transporter, from, to, base_cost_kes, cost_per_kg_kes, est_time, source]
+            - type: 'null'
+      required: [zones, providers, modes, example]
+
+    NamedPlace:
+      type: object
+      properties:
+        name: { type: string }
+        town: { type: string }
+      required: [name, town]
+
     ReferenceExport:
       type: object
       properties:
@@ -1465,6 +1562,11 @@ components:
       required: [error]
 
   responses:
+    TooManyLookups:
+      description: Too many price lookups from one address (`rate_limited`). Try again in a minute.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     BadRequest:
       description: The request was malformed or failed validation.
       content:

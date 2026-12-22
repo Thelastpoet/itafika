@@ -52,6 +52,15 @@
 				"limit": 20,
 				"period": 60
 			}
+		},
+		// Price lookups, so that one address cannot quickly copy the whole price list (ADR 0030).
+		{
+			"name": "price_limit",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 120,
+				"period": 60
+			}
 		}
 	],
 	"r2_buckets": [

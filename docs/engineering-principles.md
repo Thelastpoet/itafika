@@ -33,7 +33,7 @@ If you are changing how we calculate prices, you shouldn't have to touch the cod
 
 It's easier for everyone to review reference data than to read complex code.
 
-- **Prefer:** Putting names, prices, and modes in reference data tables, seed files, or generated public snapshots.
+- **Prefer:** Putting names, prices, and modes in reference data tables, or seed files.
 - **Avoid:** Using "magic numbers" or fixed text strings inside the code.
 
 **The "Can I change it in a CSV?" Test:**

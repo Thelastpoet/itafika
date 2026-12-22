@@ -1,7 +1,9 @@
 import type * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { getReferenceExport } from "./api.js";
+import type { ListedNames } from "@itafika/core";
+
+import { getNames } from "./api.js";
 import {
   ContributeHome,
   ContributeMode,
@@ -13,8 +15,7 @@ import {
 import { matchRoute, routeTitle } from "./router.js";
 import type { RouteName } from "./router.js";
 import { Review } from "./review.js";
-import { toReferenceData } from "./types.js";
-import type { PortalContext, ReferenceData, RouteProps } from "./types.js";
+import type { PortalContext, RouteProps } from "./types.js";
 import { Link, Panel, classNames, errorText } from "./ui.js";
 
 const PAGES: Record<RouteName, React.ComponentType<RouteProps>> = {
@@ -43,8 +44,8 @@ function NotFound({ context }: RouteProps) {
 
 export default function App() {
   const [path, setPath] = useState(window.location.pathname);
-  const [reference, setReference] = useState<ReferenceData | null>(null);
-  const [referenceError, setReferenceError] = useState<string | null>(null);
+  const [names, setNames] = useState<ListedNames | null>(null);
+  const [namesError, setNamesError] = useState<string | null>(null);
   const [contributorName, setContributorName] = useState("");
   const [sentItems, setSentItems] = useState<string[]>([]);
 
@@ -54,20 +55,23 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const refreshReference = useCallback(async () => {
-    setReferenceError(null);
+  const route = matchRoute(path);
+  const reviewing = route === "review";
+
+  const refreshNames = useCallback(async () => {
+    setNamesError(null);
     try {
-      setReference(toReferenceData(await getReferenceExport()));
+      setNames(await getNames());
     } catch (error) {
-      setReferenceError(errorText(error));
+      setNamesError(errorText(error));
     }
   }, []);
 
+  // The review page loads its own, fuller lists.
   useEffect(() => {
-    void refreshReference();
-  }, [refreshReference]);
+    if (!reviewing) void refreshNames();
+  }, [reviewing, refreshNames]);
 
-  const route = matchRoute(path);
   const title = routeTitle(route);
 
   useEffect(() => {
@@ -90,9 +94,9 @@ export default function App() {
   }, []);
 
   const context: PortalContext = {
-    reference,
-    referenceError,
-    refreshReference,
+    names,
+    namesError,
+    refreshNames,
     contributorName,
     setContributorName,
     sentItems,
@@ -100,7 +104,6 @@ export default function App() {
     navigate,
   };
 
-  const reviewing = route === "review";
   const Page = PAGES[route];
 
   return (
@@ -136,12 +139,12 @@ export default function App() {
               <strong>
                 <span lang="sw">Itafika</span> Tuu.
               </strong>
-              <p>Free and open source under the MIT licence.</p>
+              <p>Free to use. The code is open source.</p>
             </div>
             <nav aria-label="Project">
               <a href="https://github.com/Thelastpoet/itafika">GitHub</a>
               <a href="https://github.com/Thelastpoet/itafika/blob/main/docs/status.md">What works today</a>
-              <a href="https://github.com/Thelastpoet/itafika/blob/main/LICENSE">Licence</a>
+              <a href="https://github.com/Thelastpoet/itafika/blob/main/DATA-TERMS.md">Data terms</a>
             </nav>
           </div>
         </footer>

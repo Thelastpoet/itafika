@@ -1,5 +1,8 @@
 # 03 - Public Export Snapshot
 
+> The export is no longer public ([ADR 0030](../decisions/0030-code-is-open-data-is-not.md)). The daily snapshot is a private
+> backup, and the full lists are served only at `/review/data`.
+
 Purpose: preserve open reference data after D1 becomes operational source of truth.
 
 ## Files

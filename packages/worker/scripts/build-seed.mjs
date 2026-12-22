@@ -5,8 +5,15 @@ import { execFileSync } from "node:child_process";
 import { parse } from "csv-parse/sync";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(here, "../../../spec/data");
+// spec/data is only a sample. ITAFIKA_DATA_DIR points at a private folder with the full lists.
+const dataDir = process.env.ITAFIKA_DATA_DIR || join(here, "../../../spec/data");
 const out = join(here, "../seed.sql");
+
+if (process.argv.includes("--remote") && !process.env.ITAFIKA_DATA_DIR) {
+  console.error("The seed deletes all reference data first, and spec/data is only a sample.");
+  console.error("Set ITAFIKA_DATA_DIR to the folder with your own lists to load a hosted database.");
+  process.exit(1);
+}
 
 execFileSync(process.execPath, [join(here, "validate-data.mjs")], { stdio: "inherit" });
 

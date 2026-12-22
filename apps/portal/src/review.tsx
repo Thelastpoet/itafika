@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import type { Submission, SubmissionStatus } from "@itafika/core";
 
-import { LIST_LIMIT, approveSubmission, listSubmissions, rejectSubmission } from "./api.js";
+import { LIST_LIMIT, approveSubmission, getReviewData, listSubmissions, rejectSubmission } from "./api.js";
 import { formatDate, safeLink } from "./format.js";
 import { summarize } from "./summary.js";
 import type { ReviewSummary } from "./summary.js";
-import type { PortalContext, ReferenceData, RouteProps } from "./types.js";
+import { toReferenceData } from "./types.js";
+import type { ReferenceData } from "./types.js";
 import { Banner, Button, Panel, classNames, useAction, useAsync } from "./ui.js";
 
 const TABS: Array<[status: SubmissionStatus, label: string]> = [
@@ -18,14 +19,13 @@ const REASONS = ["The price is wrong", "The place is wrong", "We already have it
 const PAGE_SIZE = 20;
 
 /** Itafika's own page for deciding on suggestions. Cloudflare Access signs the reviewer in first (ADR 0029). */
-export function Review({ context }: RouteProps) {
-  if (!context.reference) {
-    return context.referenceError ? <Banner tone="danger">{context.referenceError}</Banner> : <Banner>Loading…</Banner>;
-  }
-  return <Suggestions context={context} reference={context.reference} />;
+export function Review() {
+  const { value, error, refresh } = useAsync(async () => toReferenceData(await getReviewData()), []);
+  if (!value) return error ? <Banner tone="danger">{error}</Banner> : <Banner>Loading…</Banner>;
+  return <Suggestions reference={value} refreshReference={refresh} />;
 }
 
-function Suggestions({ context, reference }: { context: PortalContext; reference: ReferenceData }) {
+function Suggestions({ reference, refreshReference }: { reference: ReferenceData; refreshReference: () => Promise<void> }) {
   const [status, setStatus] = useState<SubmissionStatus>("pending");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -99,7 +99,7 @@ function Suggestions({ context, reference }: { context: PortalContext; reference
               summary={summary}
               onDone={async (outcome) => {
                 setDone(`${outcome}: ${summary.title}`);
-                await Promise.all([refresh(), outcome === "Approved" ? context.refreshReference() : null]);
+                await Promise.all([refresh(), outcome === "Approved" ? refreshReference() : null]);
               }}
             />
           ))}

@@ -165,13 +165,17 @@ Check the HTTP status and the `error.code`:
 | Unknown location ID | `404` | Use the search API to find the correct ID first. |
 | Expired or already used quote | `404` | Get a new quote and book again. |
 | Update to a booking the provider has not answered | `409` | `error.code: invalid_task_state` |
-| Suggestions sent too quickly | `429` | `error.code: rate_limited`. Wait a minute. |
+| Too many price lookups (120 a minute from one address), or suggestions sent too quickly | `429` | `error.code: rate_limited`. Wait a minute. |
 | Status that cannot follow the current one | `409` | `error.code: invalid_status_transition` |
 | No delivery options found | `200` | This is not an error. The `quotes` list will just be empty. |
 
 ## Customizing
 
 Itafika is open source, so you can change how it works for your shop. You can use your own negotiated prices with couriers, hide certain delivery methods, or change how options are ranked. You get a strong foundation for free, and you can build exactly what you need on top of it.
+
+## Using the data
+
+Looking up prices is free, including for a business. You may not copy the price list or resell it. See the [data terms](../DATA-TERMS.md).
 
 ## Reference
 

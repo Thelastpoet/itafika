@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { parse } from "csv-parse/sync";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(here, "../../../spec/data");
+// spec/data is only a sample. ITAFIKA_DATA_DIR points at a private folder with the full lists.
+const dataDir = process.env.ITAFIKA_DATA_DIR || join(here, "../../../spec/data");
 
 const zoneTypes = new Set(["cbd_hub", "stage", "residential_area"]);
 const collectionTypes = new Set(["office_pickup", "door_delivery"]);
@@ -170,4 +171,4 @@ for (const town of towns) {
 
 if (errors.length > 0) fail(errors);
 
-console.log("spec/data validation passed");
+console.log(`${dataDir} validation passed`);

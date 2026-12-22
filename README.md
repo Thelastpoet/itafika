@@ -16,7 +16,7 @@ At checkout, a customer picks a location and sees real ways to get their goods: 
 
 Online shopping in Kenya is growing fast, but delivery is often the hardest part. It's not because there aren't enough ways to move a parcel, but because there are too many and they don't work together. Every shop tries to solve this on their own, which is slow and difficult. Most shops leave out cheap options like matatus and buses because they are too hard to connect to.
 
-Itafika does that coordination work **once, for everyone.** It is the shared delivery layer for Kenyan ecommerce, a bit like what OpenStreetMap is for maps: shared routes, rates, providers, handoff state, and tracking state that everyone can build on.
+Itafika does that coordination work **once, for everyone.** It is the shared delivery layer for Kenyan ecommerce, a bit like what OpenStreetMap is for maps: shared routes, rates, providers, handoff state, and tracking state that every shop can use.
 
 To integrate Itafika into your shop's checkout, start with the [**integration guide**](docs/integration-guide.md).
 
@@ -39,7 +39,7 @@ itafika/
 ├── spec/                  ★ the public contract and reference-data schema
 │   ├── openapi.yaml        · the API design
 │   ├── adapter-contract.md · how to connect a new delivery provider
-│   └── data/               · reference-data seed and public snapshot format
+│   └── data/               · a small sample of the data, and its format
 ├── apps/portal/           pages to suggest data and review it
 ├── packages/              the working API code (TypeScript)
 │   ├── core/               · the engine that calculates prices and routes
@@ -52,7 +52,8 @@ itafika/
 │   └── decisions/          · why we made certain technical choices
 ├── CONTRIBUTING.md        how to add new data or code
 ├── GOVERNANCE.md          how we make decisions
-└── LICENSE                MIT
+├── DATA-TERMS.md          how you can use the data
+└── LICENSE                MIT, for the code
 ```
 
 **The `spec/` folder is the most important part.** Anyone can build their own version of Itafika in any language (like Go or Python) just by following the rules in `spec/`. `packages/worker` is just one way to run it.
@@ -87,7 +88,6 @@ Phase 1 is simple: the API reads data from the database and gives you delivery q
 | `POST` | `/v1/deliveries` | Create delivery orchestration state from a selected quote |
 | `GET`  | `/v1/deliveries/{tracking_id}/track` | See where your parcel is |
 | `POST` | `/v1/deliveries/{tracking_id}/events` | Add a manual update to a delivery |
-| `GET`  | `/v1/export` | Download all the reference data |
 | `POST` | `/v1/submissions` | Suggest a change to the data |
 
 The most important part is `POST /v1/quotes`:
@@ -166,7 +166,9 @@ Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). If you want to connect a new de
 
 ## License
 
-[MIT](LICENSE). You can use this for anything, including for-profit businesses. The code is free for everyone to copy and use. The real value is the community-maintained list of how delivery actually works in Kenya.
+The code is open source under the [MIT License](LICENSE). You can use it for anything, including a for-profit business.
+
+The data is not open source. Prices, places and transporters are free to look up through the API, but you may not copy the list or resell it. See the [data terms](DATA-TERMS.md).
 
 ---
 

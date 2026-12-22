@@ -197,15 +197,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/export": {
+    "/v1/names": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Fetch the current public reference export */
-        get: operations["getReferenceExport"];
+        /**
+         * List the names the contribution form offers
+         * @description Places, transporters and transport types, most used first. The full price list is not published (ADR 0030).
+         */
+        get: operations["listNames"];
         put?: never;
         post?: never;
         delete?: never;
@@ -214,15 +217,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/export/latest": {
+    "/v1/listed-price": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Fetch the latest generated export snapshot */
-        get: operations["getLatestReferenceExport"];
+        /** Look up one transporter's listed price on one route */
+        get: operations["getListedPrice"];
         put?: never;
         post?: never;
         delete?: never;
@@ -242,6 +245,23 @@ export interface paths {
         put?: never;
         /** Create a moderation submission */
         post: operations["createSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the full lists for the review page */
+        get: operations["getReferenceExport"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -728,6 +748,42 @@ export interface components {
             status: components["schemas"]["PhysicalTrackingStatus"];
             note?: string;
         };
+        ListedPrice: {
+            base_cost_kes: number;
+            cost_per_kg_kes: number;
+        };
+        ListedNames: {
+            zones: {
+                id: string;
+                name: string;
+                type: string;
+                town: string;
+                county: string;
+            }[];
+            providers: {
+                id: string;
+                name: string;
+                type: string;
+            }[];
+            modes: {
+                id: string;
+                label: string;
+            }[];
+            /** @description One listed price between the two busiest towns, or null when there is none. */
+            example: {
+                transporter: string;
+                from: components["schemas"]["NamedPlace"];
+                to: components["schemas"]["NamedPlace"];
+                base_cost_kes: number;
+                cost_per_kg_kes: number;
+                est_time: string;
+                source: string;
+            } | null;
+        };
+        NamedPlace: {
+            name: string;
+            town: string;
+        };
         ReferenceExport: {
             /** @enum {integer} */
             export_version: 1;
@@ -809,6 +865,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Too many price lookups from one address (`rate_limited`). Try again in a minute. */
+        TooManyLookups: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The request was malformed or failed validation. */
         BadRequest: {
             headers: {
@@ -1014,6 +1079,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyLookups"];
         };
     };
     listModes: {
@@ -1118,6 +1184,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["TooManyLookups"];
         };
     };
     createDelivery: {
@@ -1271,7 +1338,7 @@ export interface operations {
             };
         };
     };
-    getReferenceExport: {
+    listNames: {
         parameters: {
             query?: never;
             header?: never;
@@ -1280,44 +1347,43 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Public reference-data snapshot with metadata and row counts. */
+            /** @description The names, and one listed price to show as an example. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReferenceExport"];
+                    "application/json": components["schemas"]["ListedNames"];
                 };
             };
         };
     };
-    getLatestReferenceExport: {
+    getListedPrice: {
         parameters: {
-            query?: never;
+            query: {
+                provider_id: string;
+                origin_zone_id: string;
+                destination_zone_id: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Latest generated export snapshot. */
+            /** @description The listed price, or null when none is listed. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReferenceExport"];
+                    "application/json": {
+                        price: components["schemas"]["ListedPrice"] | null;
+                    };
                 };
             };
-            /** @description No generated snapshot exists yet. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyLookups"];
         };
     };
     createSubmission: {
@@ -1357,6 +1423,35 @@ export interface operations {
             };
             /** @description Too many submissions from one address (`rate_limited`). Try again in a minute. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getReferenceExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every reference table with metadata and row counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceExport"];
+                };
+            };
+            /** @description The reviewer is not signed in through Cloudflare Access. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

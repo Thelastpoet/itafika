@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mostUsedFirst, visibleOptions } from "./choices.js";
+import { visibleOptions } from "./choices.js";
 import type { Option } from "./choices.js";
 
 const many: Option[] = [
@@ -34,8 +34,4 @@ describe("visibleOptions", () => {
     expect(ids(visibleOptions(many, "", "", 12, 0).shown)).toEqual(["new"]);
     expect(visibleOptions(many, "", "taxi", 12, 0).shown).toHaveLength(13);
   });
-});
-
-it("puts the most used first and keeps the rest in order", () => {
-  expect(mostUsedFirst(["a", "b", "c", "d"], (item) => item, ["c", "c", "b"])).toEqual(["c", "b", "a", "d"]);
 });

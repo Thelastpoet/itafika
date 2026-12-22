@@ -25,7 +25,6 @@ import {
 import { bookDelivery } from "./delivery-service.js";
 import {
   exportReferenceData,
-  readReferenceExportSnapshot,
   referenceExportArchiveKey,
   writeReferenceExportSnapshot,
 } from "./export-service.js";
@@ -39,6 +38,7 @@ import {
   rejectSubmission,
   type ReviewResult,
 } from "./moderation.js";
+import { findListedPrice, listNames } from "./names-service.js";
 import { listOptions } from "./options-service.js";
 import { safeUtcTimestampKey } from "./policy.js";
 import { authenticateProvider } from "./provider-auth.js";
@@ -211,13 +211,19 @@ async function saveSubmission(env: Env, input: SubmissionCreateRequest): Promise
 }
 
 /** Cloudflare sets this header itself, so a sender cannot fake it. It is missing only in local runs. */
-async function isSendingTooFast(request: Request, env: Env): Promise<boolean> {
+async function isOverLimit(request: Request, limiter: RateLimit): Promise<boolean> {
   const address = request.headers.get("cf-connecting-ip");
-  return address !== null && !(await env.submission_limit.limit({ key: address })).success;
+  return address !== null && !(await limiter.limit({ key: address })).success;
+}
+
+/** Prices are free to look up, but the list is not free to copy (ADR 0030). */
+async function asPriceLookup(request: Request, env: Env, handler: Handler): Promise<Response> {
+  if (await isOverLimit(request, env.price_limit)) return fail("rate_limited", "too many price lookups, try again in a minute", 429);
+  return await handler();
 }
 
 async function handleCreateSubmission(request: Request, env: Env): Promise<Response> {
-  if (await isSendingTooFast(request, env)) return fail("rate_limited", "too many submissions, try again in a minute", 429);
+  if (await isOverLimit(request, env.submission_limit)) return fail("rate_limited", "too many submissions, try again in a minute", 429);
   const body = await readBody(request);
   const submission = readSubmission(body);
   const submitted_by = requireText(body.submitted_by, "submitted_by", SUBMITTED_BY_MAX_LENGTH);
@@ -275,28 +281,33 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return await route(method, { GET: async () => json({ freshness: await listFreshness(db) }) });
     case "/v1/modes":
       return await route(method, { GET: async () => json({ modes: await listModes(db) }) });
+    case "/v1/names":
+      return await route(method, { GET: async () => json(await listNames(db)) });
+    case "/v1/listed-price":
+      return await route(method, {
+        GET: () =>
+          asPriceLookup(request, env, async () => {
+            const [provider, origin, destination] = [query("provider_id"), query("origin_zone_id"), query("destination_zone_id")];
+            if (!provider || !origin || !destination) {
+              throw new InvalidRequest("provider_id, origin_zone_id and destination_zone_id are required");
+            }
+            return json({ price: await findListedPrice(db, provider, origin, destination) });
+          }),
+      });
     case "/v1/options":
       return await route(method, {
-        GET: async () => {
-          const originZoneId = query("origin_zone_id");
-          const destinationTown = query("destination_town");
-          if (!originZoneId || !destinationTown) throw new InvalidRequest("origin_zone_id and destination_town are required");
-          return json(await listOptions(db, originZoneId, destinationTown, query("mode")));
-        },
+        GET: () =>
+          asPriceLookup(request, env, async () => {
+            const originZoneId = query("origin_zone_id");
+            const destinationTown = query("destination_town");
+            if (!originZoneId || !destinationTown) throw new InvalidRequest("origin_zone_id and destination_town are required");
+            return json(await listOptions(db, originZoneId, destinationTown, query("mode")));
+          }),
       });
     case "/v1/quotes":
-      return await route(method, { POST: () => handleQuotes(request, env) });
+      return await route(method, { POST: () => asPriceLookup(request, env, () => handleQuotes(request, env)) });
     case "/v1/deliveries":
       return await route(method, { POST: () => handleCreateDelivery(request, env) });
-    case "/v1/export":
-      return await route(method, { GET: async () => json(await exportReferenceData(db, new Date().toISOString())) });
-    case "/v1/export/latest":
-      return await route(method, {
-        GET: async () => {
-          const snapshot = await readReferenceExportSnapshot(env.reference_exports);
-          return snapshot ? json(snapshot) : fail("export_unavailable", "No export snapshot is available yet", 503);
-        },
-      });
     case "/v1/submissions":
       return await route(method, { POST: () => handleCreateSubmission(request, env) });
     case "/v1/provider/me":
@@ -371,6 +382,9 @@ async function handleReviewData(
         return json({ changes: await listChangeLog(db, { target, row_key: url.searchParams.get("row_key") || undefined, limit }) });
       },
     });
+  }
+  if (collection === "data" && !id) {
+    return await route(method, { GET: async () => json(await exportReferenceData(db, now)) });
   }
   if (collection !== "submissions") return fail("not_found", "Unknown review path", 404);
   if (!id) {

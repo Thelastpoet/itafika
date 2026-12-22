@@ -14,7 +14,7 @@ Itafika is an open standard with a reference implementation. How it's governed s
 
 **Maintainers**: review and merge PRs, triage issues, and safeguard the spec. Maintainers are added by existing maintainers based on a track record of good contributions and judgment.
 
-**Stewards**: a small group (initially the founder) responsible for the project's direction, the license, and breaking-change decisions. Stewardship is a responsibility, not ownership; the code is MIT and forkable by design.
+**Stewards**: a small group (initially the founder) responsible for the project's direction, the license, and breaking-change decisions. Stewardship is a responsibility, not ownership; the code is MIT and forkable by design. The data has its own [terms](DATA-TERMS.md).
 
 ## How decisions are made
 

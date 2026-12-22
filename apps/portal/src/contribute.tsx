@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
-import type { SubmissionCreateRequest } from "@itafika/core";
+import type { ListedNames, ListedPrice, SubmissionCreateRequest } from "@itafika/core";
 
-import { createSubmission } from "./api.js";
-import { mostUsedFirst } from "./choices.js";
+import { createSubmission, getListedPrice } from "./api.js";
 import type { Option } from "./choices.js";
 import { priceText, providerName, routeText, zoneName } from "./format.js";
 import { EMPTY_ZONE, PlaceField, ZoneFields } from "./places.js";
 import { GENERAL_SOURCES, PRICE_SOURCES, joinSource, monthOptions, sourceFollowUp, splitSource } from "./source.js";
-import { findMode, findProvider, findRate, findZone, modeDraft, providerDraft, rateDraft, zoneDraft, zonesByUse } from "./submissions.js";
-import type { ModeRow, PortalContext, RateRow, ReferenceData, RouteProps, ZoneRow } from "./types.js";
+import { findMode, findProvider, findZone, modeDraft, providerDraft, rateDraft, zoneDraft } from "./submissions.js";
+import type { ModeRow, PortalContext, RouteProps, ZoneRow } from "./types.js";
 import { Ticket } from "./ticket.js";
 import { Banner, Button, ChoiceField, ChoiceOrTextField, Form, Link, NEW, Panel, TextAreaField, TextField, useAction } from "./ui.js";
 import { buildZoneId, newZoneNumber, slugId, validateNewProvider, validateNewZone, validateRateForm } from "./validation.js";
@@ -49,15 +48,15 @@ function useSend(context: PortalContext) {
   return { busy, error, send };
 }
 
-/** Shows `children` once the delivery data is there: the forms need it to offer choices and spot duplicates. */
-function WithReference({ context, children }: { context: PortalContext; children: (reference: ReferenceData) => React.ReactNode }) {
-  if (context.reference) return children(context.reference);
-  if (!context.referenceError) return <Banner>Loading delivery data…</Banner>;
+/** Shows `children` once the names are there: the forms need them to offer choices and spot duplicates. */
+function WithNames({ context, children }: { context: PortalContext; children: (names: ListedNames) => React.ReactNode }) {
+  if (context.names) return children(context.names);
+  if (!context.namesError) return <Banner>Loading delivery data…</Banner>;
   return (
     <div className="stack">
-      <Banner tone="danger">{context.referenceError}</Banner>
+      <Banner tone="danger">{context.namesError}</Banner>
       <div className="actions">
-        <Button onClick={() => void context.refreshReference()}>Try again</Button>
+        <Button onClick={() => void context.refreshNames()}>Try again</Button>
       </div>
     </div>
   );
@@ -75,6 +74,16 @@ function NameField({ context, error }: { context: PortalContext; error?: string 
       onChange={(event) => context.setContributorName(event.target.value)}
       error={error}
     />
+  );
+}
+
+/** Shown next to every send button. */
+function TermsNote() {
+  return (
+    <p className="muted">
+      Itafika can use and share what you send, but not your name.{" "}
+      <a href="https://github.com/Thelastpoet/itafika/blob/main/DATA-TERMS.md">Data terms</a>
+    </p>
   );
 }
 
@@ -152,13 +161,13 @@ function zoneErrors(values: NewZoneValues, zones: readonly ZoneRow[]): Errors {
   return errors;
 }
 
-function providerErrors(name: string, type: string, modeLabel: string, reference: ReferenceData): Errors {
+function providerErrors(name: string, type: string, modeLabel: string, names: ListedNames): Errors {
   const errors: Errors = validateNewProvider({ name, type });
   if (!errors.name && !slugId(name)) errors.name = "Use a name with letters.";
-  if (!errors.name && findProvider(reference.providers, name)) errors.name = "This transporter is already listed.";
+  if (!errors.name && findProvider(names.providers, name)) errors.name = "This transporter is already listed.";
   if (type === NEW) {
     if (!slugId(modeLabel)) errors.mode_label = "Enter the transport type.";
-    else if (findMode(reference.modes, modeLabel)) errors.mode_label = "This transport type is already listed. Choose it above.";
+    else if (findMode(names.modes, modeLabel)) errors.mode_label = "This transport type is already listed. Choose it above.";
   }
   return errors;
 }
@@ -263,32 +272,26 @@ function PriceFields({ values, onChange, errors }: { values: PriceValues; onChan
   );
 }
 
-function CurrentPrice({ rate }: { rate: RateRow | undefined }) {
-  if (!rate) return null;
+function CurrentPrice({ price }: { price: ListedPrice | null }) {
+  if (!price) return null;
   return (
     <Banner>
-      This route is listed at {priceText(rate.base_cost_kes, rate.cost_per_kg_kes)}. What you send will replace it once approved.
+      This route is listed at {priceText(price.base_cost_kes, price.cost_per_kg_kes)}. What you send will replace it once approved.
     </Banner>
   );
 }
 
-/** A listed price between the two busiest towns, to show what one looks like. */
-function ListedPrice({ reference }: { reference: ReferenceData }) {
-  const zone = (id: string) => reference.zones.find((row) => row.id === id);
-  const [first, second] = new Set(zonesByUse(reference).map((row) => row.town));
-  const rate = reference.rates.find((row) => zone(row.origin_zone_id)?.town === first && zone(row.destination_zone_id)?.town === second);
-  const from = zone(rate?.origin_zone_id ?? "");
-  const to = zone(rate?.destination_zone_id ?? "");
-  if (!rate || !from || !to) return null;
-  const website = /https?:\/\/(?:www\.)?([^/\s]+)/.exec(rate.source)?.[1];
+/** One listed price, to show what they look like. */
+function ExamplePrice({ example }: { example: NonNullable<ListedNames["example"]> }) {
+  const website = /https?:\/\/(?:www\.)?([^/\s]+)/.exec(example.source)?.[1];
   return (
     <Ticket
-      transporter={providerName(reference, rate.provider_id)}
-      route={routeText(from, to)}
+      transporter={example.transporter}
+      route={routeText(example.from, example.to)}
       rows={[
-        ["Price", priceText(rate.base_cost_kes, rate.cost_per_kg_kes)],
-        ["Time", rate.est_time],
-        ["How we know", website ?? rate.source, true],
+        ["Price", priceText(example.base_cost_kes, example.cost_per_kg_kes)],
+        ["Time", example.est_time],
+        ["How we know", website ?? example.source, true],
       ]}
     />
   );
@@ -314,14 +317,14 @@ export function ContributeHome({ context }: RouteProps) {
           <Link to="/contribute/mode" navigate={navigate}>a transport type</Link>. You don't need an account.
         </p>
       </div>
-      {context.reference ? <ListedPrice reference={context.reference} /> : null}
+      {context.names?.example ? <ExamplePrice example={context.names.example} /> : null}
     </>
   );
 }
 
 const STEPS = ["Transporter", "Route", "Price", "Review"] as const;
 
-function RateWizard({ context, reference }: { context: PortalContext; reference: ReferenceData }) {
+function RateWizard({ context, names }: { context: PortalContext; names: ListedNames }) {
   const [step, setStep] = useState(0);
   const [provider, setProvider] = useState("");
   const [newProvider, setNewProvider] = useState({ name: "", type: "", modeLabel: "" });
@@ -334,6 +337,8 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
   const [destinationNumber] = useState(newZoneNumber);
   const [price, setPrice] = useState(EMPTY_PRICE);
   const [errors, setErrors] = useState<Errors>({});
+  const [listed, setListed] = useState<ListedPrice | null>(null);
+  const lookup = useAction();
   const { busy, error, send } = useSend(context);
 
   const heading = useRef<HTMLHeadingElement>(null);
@@ -347,7 +352,6 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
     firstRender.current = false;
   }, [step]);
 
-  const zones = zonesByUse(reference, provider);
   const originId = origin === NEW ? buildZoneId(newOrigin.town, newOrigin.type, originNumber) : origin;
   const destinationId = destination === NEW ? buildZoneId(newDestination.town, newDestination.type, destinationNumber) : destination;
   const rate: RateFormValues = {
@@ -356,12 +360,12 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
     origin_zone_id: originId,
     destination_zone_id: destinationId,
   };
-  const transporter = provider === NEW ? newProvider.name.trim() : providerName(reference, provider);
-  const from = origin === NEW ? `${newOrigin.name.trim()}, ${newOrigin.town.trim()}` : zoneName(reference, origin);
-  const to = destination === NEW ? `${newDestination.name.trim()}, ${newDestination.town.trim()}` : zoneName(reference, destination);
+  const transporter = provider === NEW ? newProvider.name.trim() : providerName(names, provider);
+  const from = origin === NEW ? `${newOrigin.name.trim()}, ${newOrigin.town.trim()}` : zoneName(names, origin);
+  const to = destination === NEW ? `${newDestination.name.trim()}, ${newDestination.town.trim()}` : zoneName(names, destination);
 
   const place = (choice: string, added: NewZoneValues) =>
-    choice === NEW ? added : (reference.zones.find((zone) => zone.id === choice) ?? { name: "", town: "" });
+    choice === NEW ? added : (names.zones.find((zone) => zone.id === choice) ?? { name: "", town: "" });
   const start = place(origin, newOrigin);
   const end = place(destination, newDestination);
   const added = [provider === NEW && transporter, origin === NEW && from, destination === NEW && to].filter(Boolean);
@@ -379,13 +383,13 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
     const rateErrors = validateRateForm(rate);
     switch (step) {
       case 0:
-        if (provider === NEW) return prefixed("provider", providerErrors(newProvider.name, newProvider.type, newProvider.modeLabel, reference));
+        if (provider === NEW) return prefixed("provider", providerErrors(newProvider.name, newProvider.type, newProvider.modeLabel, names));
         return { provider: rateErrors.provider_id };
       case 1:
         return {
-          ...(origin === NEW ? prefixed("origin", zoneErrors(newOrigin, reference.zones)) : { origin: rateErrors.origin_zone_id }),
+          ...(origin === NEW ? prefixed("origin", zoneErrors(newOrigin, names.zones)) : { origin: rateErrors.origin_zone_id }),
           ...(destination === NEW
-            ? prefixed("destination", zoneErrors(newDestination, reference.zones))
+            ? prefixed("destination", zoneErrors(newDestination, names.zones))
             : { destination: rateErrors.destination_zone_id }),
         };
       case 2: {
@@ -401,6 +405,14 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
     const found = validate();
     setErrors(found);
     if (hasErrors(found)) return;
+    if (step === 1) {
+      const isNew = [provider, origin, destination].includes(NEW);
+      void lookup.run(async () => {
+        setListed(isNew ? null : await getListedPrice(provider, origin, destination));
+        setStep(2);
+      });
+      return;
+    }
     if (step < STEPS.length - 1) {
       setStep(step + 1);
       return;
@@ -409,7 +421,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
       ...(provider === NEW ? providerItems(newProvider.name, newProvider.type, newProvider.modeLabel, price.source) : []),
       ...(origin === NEW ? [{ label: `Place: ${from}`, request: zoneDraft(originId, newOrigin, price.source) }] : []),
       ...(destination === NEW ? [{ label: `Place: ${to}`, request: zoneDraft(destinationId, newDestination, price.source) }] : []),
-      { label: `Price: ${transporter}, ${from} to ${to}`, request: rateDraft(rate, reference.rates) },
+      { label: `Price: ${transporter}, ${from} to ${to}`, request: rateDraft(rate, listed !== null) },
     ]);
   };
 
@@ -440,10 +452,10 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
                 name="provider"
                 searchFor="transporters"
                 options={[
-                  ...mostUsedFirst(reference.providers, (row) => row.id, reference.rates.map((row) => row.provider_id)).map((row) => ({
+                  ...names.providers.map((row) => ({
                     value: row.id,
                     label: row.name,
-                    note: reference.modes.find((mode) => mode.id === row.type)?.label,
+                    note: names.modes.find((mode) => mode.id === row.type)?.label,
                   })),
                   { value: NEW, label: "Someone not listed", always: true },
                 ]}
@@ -461,7 +473,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
                     error={errors["provider.name"]}
                   />
                   <ModeFields
-                    modes={reference.modes}
+                    modes={names.modes}
                     choice={newProvider.type}
                     onChoice={(type) => setNewProvider({ ...newProvider, type })}
                     newLabel={newProvider.modeLabel}
@@ -478,7 +490,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
               <PlaceField
                 label="Where does the parcel start?"
                 name="origin"
-                zones={zones}
+                zones={names.zones}
                 value={origin}
                 onChange={setOrigin}
                 error={errors.origin}
@@ -487,7 +499,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
               <PlaceField
                 label="Where does it go?"
                 name="destination"
-                zones={zones}
+                zones={names.zones}
                 exclude={origin}
                 value={destination}
                 onChange={setDestination}
@@ -499,7 +511,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
 
           {step === 2 ? (
             <>
-              <CurrentPrice rate={findRate(reference.rates, rate)} />
+              <CurrentPrice price={listed} />
               <PriceFields values={price} onChange={setPrice} errors={errors} />
             </>
           ) : null}
@@ -511,14 +523,16 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
                 {added.length > 0 ? ` We'll add these too: ${added.join("; ")}.` : ""}
               </p>
               <NameField context={context} error={errors.name} />
+              <TermsNote />
               {error ? <Banner tone="danger">{error}</Banner> : null}
             </>
           ) : null}
 
+          {step === 1 && lookup.error ? <Banner tone="danger">{lookup.error}</Banner> : null}
           <div className="actions">
             {step > 0 ? (
               <Button
-                disabled={busy}
+                disabled={busy || lookup.busy}
                 onClick={() => {
                   setErrors({});
                   setStep(step - 1);
@@ -528,7 +542,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
               </Button>
             ) : null}
             {step < STEPS.length - 1 ? (
-              <Button key="next" kind="primary" type="submit">
+              <Button key="next" kind="primary" type="submit" disabled={lookup.busy}>
                 Next
               </Button>
             ) : (
@@ -544,7 +558,7 @@ function RateWizard({ context, reference }: { context: PortalContext; reference:
 }
 
 export function ContributeRate({ context }: RouteProps) {
-  return <WithReference context={context}>{(reference) => <RateWizard context={context} reference={reference} />}</WithReference>;
+  return <WithNames context={context}>{(names) => <RateWizard context={context} names={names} />}</WithNames>;
 }
 
 /** Shared end of the short forms: who sent it, how they know, and the send button. */
@@ -567,6 +581,7 @@ function SendFields({
     <>
       <SourceField choices={GENERAL_SOURCES} value={source} onChange={onSource} error={errors.source} />
       <NameField context={context} error={errors.submitted_by} />
+      <TermsNote />
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <div className="actions">
         <Button kind="primary" type="submit" disabled={busy}>
@@ -584,7 +599,7 @@ function sendErrors(context: PortalContext, source: string): Errors {
   };
 }
 
-function ZoneForm({ context, reference }: { context: PortalContext; reference: ReferenceData }) {
+function ZoneForm({ context, names }: { context: PortalContext; names: ListedNames }) {
   const [values, setValues] = useState(EMPTY_ZONE);
   const [number] = useState(newZoneNumber);
   const [source, setSource] = useState("");
@@ -592,7 +607,7 @@ function ZoneForm({ context, reference }: { context: PortalContext; reference: R
   const { busy, error, send } = useSend(context);
 
   const submit = () => {
-    const found = { ...zoneErrors(values, reference.zones), ...sendErrors(context, source) };
+    const found = { ...zoneErrors(values, names.zones), ...sendErrors(context, source) };
     setErrors(found);
     if (hasErrors(found)) return;
     const id = buildZoneId(values.town, values.type, number);
@@ -602,7 +617,7 @@ function ZoneForm({ context, reference }: { context: PortalContext; reference: R
   return (
     <Panel>
       <Form errors={errors} onSubmit={submit}>
-        <ZoneFields values={values} onChange={setValues} errors={errors} zones={zonesByUse(reference)} />
+        <ZoneFields values={values} onChange={setValues} errors={errors} zones={names.zones} />
         <SendFields context={context} source={source} onSource={setSource} errors={errors} busy={busy} error={error} />
       </Form>
     </Panel>
@@ -610,17 +625,17 @@ function ZoneForm({ context, reference }: { context: PortalContext; reference: R
 }
 
 export function ContributeZone({ context }: RouteProps) {
-  return <WithReference context={context}>{(reference) => <ZoneForm context={context} reference={reference} />}</WithReference>;
+  return <WithNames context={context}>{(names) => <ZoneForm context={context} names={names} />}</WithNames>;
 }
 
-function ProviderForm({ context, reference }: { context: PortalContext; reference: ReferenceData }) {
+function ProviderForm({ context, names }: { context: PortalContext; names: ListedNames }) {
   const [values, setValues] = useState({ name: "", type: "", modeLabel: "" });
   const [source, setSource] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const { busy, error, send } = useSend(context);
 
   const submit = () => {
-    const found = { ...providerErrors(values.name, values.type, values.modeLabel, reference), ...sendErrors(context, source) };
+    const found = { ...providerErrors(values.name, values.type, values.modeLabel, names), ...sendErrors(context, source) };
     setErrors(found);
     if (!hasErrors(found)) void send(providerItems(values.name, values.type, values.modeLabel, source));
   };
@@ -630,7 +645,7 @@ function ProviderForm({ context, reference }: { context: PortalContext; referenc
       <Form errors={errors} onSubmit={submit}>
         <TextField label="Name of the rider group, SACCO or company" name="provider_name" value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} error={errors.name} />
         <ModeFields
-          modes={reference.modes}
+          modes={names.modes}
           choice={values.type}
           onChoice={(type) => setValues({ ...values, type })}
           newLabel={values.modeLabel}
@@ -644,10 +659,10 @@ function ProviderForm({ context, reference }: { context: PortalContext; referenc
 }
 
 export function ContributeProvider({ context }: RouteProps) {
-  return <WithReference context={context}>{(reference) => <ProviderForm context={context} reference={reference} />}</WithReference>;
+  return <WithNames context={context}>{(names) => <ProviderForm context={context} names={names} />}</WithNames>;
 }
 
-function ModeForm({ context, reference }: { context: PortalContext; reference: ReferenceData }) {
+function ModeForm({ context, names }: { context: PortalContext; names: ListedNames }) {
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
   const [source, setSource] = useState("");
@@ -657,7 +672,7 @@ function ModeForm({ context, reference }: { context: PortalContext; reference: R
   const submit = () => {
     const found = { ...sendErrors(context, source) };
     if (!slugId(label)) found.label = "Enter a name with letters.";
-    else if (findMode(reference.modes, label)) found.label = "This transport type is already listed.";
+    else if (findMode(names.modes, label)) found.label = "This transport type is already listed.";
     setErrors(found);
     if (!hasErrors(found)) void send([{ label: `Transport type: ${label.trim()}`, request: modeDraft(label, description, source) }]);
   };
@@ -674,7 +689,7 @@ function ModeForm({ context, reference }: { context: PortalContext; reference: R
 }
 
 export function ContributeMode({ context }: RouteProps) {
-  return <WithReference context={context}>{(reference) => <ModeForm context={context} reference={reference} />}</WithReference>;
+  return <WithNames context={context}>{(names) => <ModeForm context={context} names={names} />}</WithNames>;
 }
 
 export function ContributionSuccess({ context }: RouteProps) {
