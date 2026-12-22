@@ -1,41 +1,28 @@
-# ADR 0013: Connect the Worker to adapters for quotes
+# ADR 0013: Get every quote through an adapter
 
 **Status:** Accepted
 **Date:** 2026-06-09
 
 ## Context
 
-We have code for "adapters" that connect to different delivery providers, but our Worker was still calculating quotes directly from the database. We need to use the adapter interface so the code matches our planned architecture.
+The Worker worked out prices straight from the database and never called the adapters.
 
 ## Decision
 
-The Worker will now use the adapter system to get quotes. We will create "static adapters" that read data from the database. This ensures every quote goes through the same standard interface, even if the data behind it is static for now.
+Every quote now goes through an adapter. For a transporter with only a price list, the static
+adapter reads the prices the Worker loads from the database.
 
 ## Rejected options
 
-### Keep the flat quote path and leave adapters unused
+### Use adapters only for bookings
 
-Rejected because it keeps the key architecture split nominal instead of real.
+Rejected because quotes are the safer place to try them first.
 
-### Move the whole quote engine into adapters immediately
+### Move the price calculation into the adapters
 
-Rejected because the cost helpers are still shared reusable mechanism and do not need to leave `@itafika/core`.
-
-### Keep quote execution in core and only use adapters later for booking
-
-Rejected because quoting is the simplest place to prove the seam first. It has lower operational risk than booking.
+Rejected because several adapters can share it from `packages/core`.
 
 ## Consequences
 
-Positive:
-
-- request → adapter interface → response becomes the real quote path
-- the Worker/runtime split matches the project architecture more closely
-- future booking and tracking integration has a live seam to build on
-
-Tradeoffs:
-
-- more runtime indirection in the quote path
-- the static adapter becomes part of the critical request flow
-
-That tradeoff is acceptable because proving the seam is the point of this stage.
+- A live connection to a transporter can be added without changing what shops receive.
+- The static adapter is now part of every price lookup, so it needs good tests.

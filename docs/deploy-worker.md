@@ -1,140 +1,120 @@
-# How to Deploy the Worker
+# How to deploy
 
-This guide is for maintainers who need to deploy the `@itafika/worker` package to Cloudflare.
+This puts your own copy of Itafika on Cloudflare. If it is already running and you only want to
+update it, go to [Update a running copy](#update-a-running-copy).
 
-## Preparation
+You need a Cloudflare account and a list of prices and places. This repository only has a small
+sample, and [Itafika's own list isn't published](../DATA-TERMS.md).
 
-Before you start, make sure:
-- You have a Cloudflare account.
-- You have installed `wrangler` and logged in (`wrangler login`).
-- You have run `pnpm install` in the project root.
+## Set it up for the first time
 
-To check if you are logged in to Cloudflare, run:
+Run every command from the top folder of the project.
+
+### 1. Sign in
+
 ```bash
-pnpm --filter @itafika/worker exec wrangler whoami
+pnpm install
+pnpm --filter @itafika/worker exec wrangler login
 ```
 
-## Step 1: Create the Database
-
-If you haven't created a D1 database yet, run this command to create the production one:
+### 2. Create the database and the backup storage
 
 ```bash
 pnpm --filter @itafika/worker exec wrangler d1 create itafika
-```
-
-Wrangler will give you a `database_id` (a long string of letters and numbers). Copy it.
-
-## Step 2: Set the Database ID
-
-Open [packages/worker/wrangler.jsonc](../packages/worker/wrangler.jsonc).
-
-Find `database_id` and paste the ID you just copied.
-
-Then create the private R2 bucket that holds the daily backup of the reference data:
-
-```bash
 pnpm --filter @itafika/worker exec wrangler r2 bucket create itafika-reference-exports
 ```
 
-## Step 3: Run Migrations
+The first command prints a `database_id`. Put it in
+[`packages/worker/wrangler.jsonc`](../packages/worker/wrangler.jsonc).
 
-To set up the tables in your remote database, run:
+In the same file, set `PUBLIC_SITE_URL` to your website. Anyone who opens the Worker's own address
+is sent there. Set it to `""` if you have no separate website, and the Worker shows the
+contribution pages itself.
+
+### 3. Create the tables
 
 ```bash
 pnpm --filter @itafika/worker db:migrate:remote
 ```
 
-## Step 4: Add Reference Data (Seed)
+### 4. Load your data
 
-> **Only seed a new database.** The seed deletes every zone, provider, mode, rate and
-> freshness date and reloads them from your own lists. Changes that moderators approved
-> online are lost, and it fails if a provider account or booking uses a provider that is
-> not in the CSV files.
+> **Do this only on a new database.** It deletes every place, transporter and price in it, then
+> loads yours. Anything approved on the review page would be lost.
 
-`spec/data/` is only a sample. Put your own lists in a private folder, in the format
-[`SCHEMA.md`](../spec/data/SCHEMA.md) describes, and point `ITAFIKA_DATA_DIR` at it. The command
-stops if you don't:
+Put your lists in a private folder, in [this format](../spec/data/SCHEMA.md). Then:
 
 ```bash
 export ITAFIKA_DATA_DIR=/path/to/your/lists   # PowerShell: $env:ITAFIKA_DATA_DIR = "C:\path\to\your\lists"
+pnpm data:validate
 pnpm --filter @itafika/worker db:seed:remote
 ```
 
-## Step 5: Build the Portal
+The last command stops if `ITAFIKA_DATA_DIR` isn't set, so the sample can't replace real data.
 
-The Worker serves the portal bundle from `apps/portal/dist`, so build it before every
-deploy:
+### 5. Protect the review page
 
-```bash
-pnpm --filter @itafika/portal build
-```
+Reviewers sign in through Cloudflare Access, which emails them a code.
 
-## Step 6: Deploy the API and Portal
-
-Now you are ready to put the Worker online:
-
-```bash
-pnpm --filter @itafika/worker run deploy
-```
-
-The Worker answers every `/v1/*` path itself and serves the portal through the `ASSETS`
-binding for everything else. The worker also writes reference export snapshots to the
-`reference_exports` R2 bucket and runs the export cron at 02:10 UTC.
-
-## Step 7: Give People Access
-
-The public site has no accounts. The person running Itafika reviews suggestions at `/review`
-on the Worker's own address, and Cloudflare Access signs them in (ADR 0029).
-
-1. In the Cloudflare dashboard, create a self-hosted Access application for the Worker's
-   hostname with the path `review`, and a policy that allows only the reviewers' emails.
-   Never leave the path empty: that would put the whole API behind the sign-in.
-2. Give the Worker the application's two values. `ACCESS_TEAM_DOMAIN` is
-   `https://<team name>.cloudflareaccess.com`, and `ACCESS_AUD` is the application's audience
-   (AUD) tag. Wrangler asks for each one:
+1. In the Cloudflare dashboard, open **Zero Trust > Access controls > Applications** and create a
+   self-hosted application.
+2. Use the Worker's hostname with the path `review`. Don't leave the path empty, because that
+   would put the whole API behind the sign-in.
+3. Add a policy that allows only your reviewers' email addresses.
+4. Give the Worker the two values it needs. Wrangler asks for each one:
 
    ```bash
    pnpm --filter @itafika/worker exec wrangler secret put ACCESS_TEAM_DOMAIN
    pnpm --filter @itafika/worker exec wrangler secret put ACCESS_AUD
    ```
 
-Until both are set, `/review` answers `401` to everyone.
+   `ACCESS_TEAM_DOMAIN` is `https://<team name>.cloudflareaccess.com`. `ACCESS_AUD` is the
+   application's audience (AUD) tag.
 
-People use the contribution pages on the public website, which forwards them to the Worker.
-`PUBLIC_SITE_URL` in `packages/worker/wrangler.jsonc` is that website: the Worker sends anyone
-who opens `/` or `/contribute` at its own address there. Set it to your own site, or to an empty
-string to show the pages at the Worker's address.
+Until both are set, nobody can open `/review`.
 
-A provider that has its own system can answer bookings through the `/v1/provider/*` API with
-a token. There are no pages for it (ADR 0028). This creates a token, shows it once, and stores only its
-hash. Leave out `--remote` to add it to your local database instead:
+### 6. Put it online
+
+```bash
+pnpm --filter @itafika/portal build
+pnpm --filter @itafika/worker run deploy
+```
+
+Always build first, because the Worker serves the pages from that build. Then check it:
+
+```bash
+curl https://<your-worker-address>/v1/zones
+```
+
+## Update a running copy
+
+1. Go through the [release checklist](release-checklist.md).
+2. If there is a new file in `packages/worker/migrations/`, back up the database and apply it:
+
+   ```bash
+   pnpm --filter @itafika/worker exec wrangler d1 export itafika --remote --output=backup.sql
+   pnpm --filter @itafika/worker db:migrate:remote
+   ```
+
+   Move `backup.sql` out of the project. It has private data in it.
+3. Build and deploy, as in step 6.
+
+Don't load the data again. Prices change through the review page.
+
+## Give a transporter access
+
+A transporter with its own system can use the [provider API](provider-api.md). This creates its
+token and shows it once:
 
 ```bash
 pnpm --filter @itafika/worker provider:token --provider-id mololine --display-name "Mololine Nakuru desk" --remote
 ```
 
-From then on, bookings for that provider wait for it to accept them through the API, and are cancelled if it
-does not answer within 24 hours. Create a token only for a provider that will use it.
+From then on, its bookings wait for it to answer and are cancelled after 24 hours. Only do this
+for a transporter that is ready to use it. Without `--remote`, the token is for your local
+database.
 
-## Step 8: Test It
+## The website
 
-Once the deploy finishes, Cloudflare will give you a URL. Test it using `curl` or your browser:
-
-```bash
-curl https://<your-worker-url>/v1/zones
-```
-
-If you see a list of zones (locations), your deployment was successful!
-
-## Summary of Commands
-
-| Task | Local Development | Cloudflare (Production) |
-|---|---|---|
-| Setup Tables | `pnpm --filter @itafika/worker db:migrate:local` | `pnpm --filter @itafika/worker db:migrate:remote` |
-| Add Data | `pnpm --filter @itafika/worker db:seed:local` | `pnpm --filter @itafika/worker db:seed:remote` |
-| Build Portal | `pnpm --filter @itafika/portal build` | `pnpm --filter @itafika/portal build` |
-| Start Server | `pnpm --filter @itafika/worker dev` | `pnpm --filter @itafika/worker run deploy` |
-
-## Quick Tips
-- Local and remote databases are separate. Changes you make while testing locally won't show up on the live site until you run the "remote" commands.
-- Make sure your `wrangler.jsonc` has the correct `database_id` or your commands will fail.
+Itafika's home page is kept in a separate repository. It forwards `/contribute`, `/assets` and
+`/v1` to the Worker, and doesn't forward `/review`.

@@ -1,175 +1,107 @@
 # Itafika
 
-**A delivery orchestration API/control plane for ecommerce checkout in Kenya.**
+Itafika is one API for parcel delivery prices in Kenya. An online shop sends two places and a
+weight, and gets back who can carry the parcel, what it costs, how long it takes and where the
+customer collects it.
 
-*"Itafika"* is Swahili for *it will arrive.*
+*Itafika* is Swahili for "it will arrive".
 
-Itafika gives online shops one API for delivery options, provider handoff, and tracking state. Locations, transport modes, providers, and rates are already built in, so shops can focus on checkout while Itafika coordinates the delivery layer.
+- Website: <https://itafika-tuu.pages.dev>
+- API: `https://itafika-api.emcie4.workers.dev`
+- [What works today, and what doesn't](docs/status.md)
 
-At checkout, a customer picks a location and sees real ways to get their goods: a boda rider, a matatu or bus parcel service, or a courier. Each option shows a price and an estimated time. The shop keeps its customer and order data, and Itafika returns the delivery facts the checkout needs.
+## Try it
 
-> **Delivery should be something you use, not something you have to build yourself.**
+No key or account is needed.
 
----
-
-## Why this exists
-
-Online shopping in Kenya is growing fast, but delivery is often the hardest part. It's not because there aren't enough ways to move a parcel, but because there are too many and they don't work together. Every shop tries to solve this on their own, which is slow and difficult. Most shops leave out cheap options like matatus and buses because they are too hard to connect to.
-
-Itafika does that coordination work **once, for everyone.** It is the shared delivery layer for Kenyan ecommerce, a bit like what OpenStreetMap is for maps: shared routes, rates, providers, handoff state, and tracking state that every shop can use.
-
-To integrate Itafika into your shop's checkout, start with the [**integration guide**](docs/integration-guide.md).
-
-For the full vision, see [`docs/Itafika-Concept-Doc.md`](docs/Itafika-Concept-Doc.md) (or the visual version at <https://itafika-tuu.pages.dev/>).
-
-For the current implementation state, see [`docs/status.md`](docs/status.md).
-
-For the next practical work queue, see [`docs/next-phase.md`](docs/next-phase.md).
-
-For deployment of the current Worker reference implementation, see [`docs/deploy-worker.md`](docs/deploy-worker.md).
-
----
-
-## What's in this project
-
-This project contains both the rules (the standard) and a working version of the API.
-
-```
-itafika/
-├── spec/                  ★ the public contract and reference-data schema
-│   ├── openapi.yaml        · the API design
-│   ├── adapter-contract.md · how to connect a new delivery provider
-│   └── data/               · a small sample of the data, and its format
-├── apps/portal/           pages to suggest data and review it
-├── packages/              the working API code (TypeScript)
-│   ├── core/               · the engine that calculates prices and routes
-│   ├── adapters/           · examples of how to connect to providers
-│   └── worker/             · the live API you can talk to
-├── examples/               small examples of shops using the API
-├── docs/                  helpful guides and design documents
-│   ├── status.md           · what is working right now
-│   ├── release-checklist.md · checklist for maintainers
-│   └── decisions/          · why we made certain technical choices
-├── CONTRIBUTING.md        how to add new data or code
-├── GOVERNANCE.md          how we make decisions
-├── DATA-TERMS.md          how you can use the data
-└── LICENSE                MIT, for the code
+```bash
+curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
+  -H 'content-type: application/json' \
+  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
 ```
 
-**The `spec/` folder is the most important part.** Anyone can build their own version of Itafika in any language (like Go or Python) just by following the rules in `spec/`. `packages/worker` is just one way to run it.
-
-The project is still being built. Some parts are ready, and some are still planned. Check [`docs/status.md`](docs/status.md) to see what is working today.
-
-## Platform shape
-
-The current version is built to run on **Cloudflare**:
-
-| Need | Tool used |
-|------|-----------|
-| Public API | Cloudflare Workers |
-| Locations, rates, and orchestration state | D1 Database |
-| Long flows and retries | Workflows |
-| Background tasks | Queues |
-
-Phase 1 is simple: the API reads data from the database and gives you delivery quotes. More advanced features like retries and background tasks will be added later as needed.
-
----
-
-## The API at a glance
-
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| `GET`  | `/v1/zones` | List all locations (drop-off / pick-up points) |
-| `GET`  | `/v1/zones/search?q=` | Search for a location by name |
-| `GET`  | `/v1/freshness` | See when the data for each town was last updated |
-| `GET`  | `/v1/modes` | List transport modes |
-| `GET`  | `/v1/options` | See who delivers into a town, before you know the weight |
-| `POST` | `/v1/quotes` | Get delivery options and prices between two locations |
-| `POST` | `/v1/deliveries` | Create delivery orchestration state from a selected quote |
-| `GET`  | `/v1/deliveries/{tracking_id}/track` | See where your parcel is |
-| `POST` | `/v1/deliveries/{tracking_id}/events` | Add a manual update to a delivery |
-| `POST` | `/v1/submissions` | Suggest a change to the data |
-
-The most important part is `POST /v1/quotes`:
-
-```jsonc
-// you send:
+```json
 {
   "origin_zone_id": "ZONE_NBI_CBD_01",
   "destination_zone_id": "ZONE_NAKURU_CBD_01",
-  "package_weight_kg": 2.5
-}
-
-// you get back:
-{
   "quotes": [
     {
-      "quote_id": "qt_8f3b4d2a91c4e87ab11d42ef",
+      "quote_id": "qt_877c0c7b8e2f4c78b0e65ae9",
       "provider_type": "national_courier",
       "provider_name": "Posta Kenya (EMS)",
       "estimated_cost_kes": 320,
       "estimated_time": "within 24 hours",
       "collection_type": "office_pickup",
-      "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
+      "collection_point": {
+        "zone_id": "ZONE_NAKURU_CBD_01",
+        "name": "Nakuru Post Office",
+        "town": "Nakuru"
+      }
     }
   ]
 }
 ```
 
-You can find all the details in [`spec/openapi.yaml`](spec/openapi.yaml). A booking needs only the `quote_id` and your own `shop_order_ref`; customer details stay in your shop (ADR 0025). To see how to use this in a shop, check the [integration guide](docs/integration-guide.md).
+To add it to a shop, follow the [integration guide](docs/integration-guide.md).
 
----
+## Endpoints
 
-## Use it your way
+| Method | Path | What it does |
+|--------|------|--------------|
+| `GET` | `/v1/zones` | List places |
+| `GET` | `/v1/zones/search?q=` | Find a place by name |
+| `GET` | `/v1/modes` | List types of transport |
+| `GET` | `/v1/freshness` | See when each town was last updated |
+| `GET` | `/v1/options` | See who delivers to a town, before you know the weight |
+| `POST` | `/v1/quotes` | Get prices between two places |
+| `POST` | `/v1/deliveries` | Book a quote and get a tracking ID |
+| `GET` | `/v1/deliveries/{tracking_id}/track` | Get a delivery's status and history |
+| `POST` | `/v1/deliveries/{tracking_id}/events` | Update a delivery's status |
+| `POST` | `/v1/submissions` | Suggest a price, place, transporter or type of transport |
 
-Itafika is open source, so you can change it to fit your needs. If your shop has a special price with a courier, you can use that instead of the default. You can hide certain delivery methods or change how options are ranked. You get a strong foundation for free, and you can build exactly what you need on top of it.
+Transporters with their own system can also use the [provider API](docs/provider-api.md). Every
+endpoint and field is in [`spec/openapi.yaml`](spec/openapi.yaml).
 
----
+## Run it on your computer
 
-## Status
-
-Phase 1 works, and the Phase 2 code (portal, moderation, provider bookings) is built.
-
-You can see the live API here: `https://itafika-api.emcie4.workers.dev`.
-
-Check [`docs/status.md`](docs/status.md) to see exactly what is ready.
-
-| Phase | What | State |
-|-------|------|-------|
-| **1: Basic API** | Prices and locations for common routes. Booking and tracking are also ready. | Working now |
-| **2: Growing the system** | More towns, providers, verified prices, provider on-ramps, and shop-referenced booking handoff. | Code ready; data and provider invitations next |
-| **3: Better results** | Improving prices and reliability scores based on real deliveries. | Planned |
-
----
-
-## Quickstart (Try it yourself)
-
-> You need Node.js >= 22.19 and pnpm installed.
+You need Node.js 22.19 or newer, and pnpm.
 
 ```bash
 pnpm install
 pnpm --filter @itafika/worker db:migrate:local
 pnpm --filter @itafika/worker db:seed:local
-pnpm --filter @itafika/worker dev      # starts the API locally
-curl http://localhost:8787/v1/zones
+pnpm dev
 ```
 
-To deploy this to your own Cloudflare account, see [`docs/deploy-worker.md`](docs/deploy-worker.md).
+The API and the contribution pages are then at `http://localhost:8787`, with a small sample of
+real prices. To put your own copy online, see [how to deploy](docs/deploy-worker.md).
 
----
+## What's in this repository
 
-## Contributing
+| Folder | What's in it |
+|--------|--------------|
+| `spec/` | The API contract, the adapter contract, and the data format with a sample |
+| `packages/core/` | Price calculation and tracking rules |
+| `packages/adapters/` | The code that asks each transporter for a price |
+| `packages/worker/` | The API, on Cloudflare Workers |
+| `apps/portal/` | The contribution pages and the review page |
+| `examples/` | A sample shop checkout |
+| `docs/` | Guides and [decisions](docs/decisions/README.md) |
 
-This project depends on people sharing their knowledge about delivery in Kenya. If you know the routes, prices, or stages in your town, you can help even if you don't write code.
+The website's home page is kept in a separate repository.
 
-Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). If you want to connect a new delivery provider, read [`spec/adapter-contract.md`](spec/adapter-contract.md).
+## Read more
 
-## License
+- [What Itafika is for](docs/Itafika-Concept-Doc.md)
+- [How it works](docs/how-it-works.md)
+- [How to contribute](CONTRIBUTING.md). To add a price you know, use the
+  [form](https://itafika-tuu.pages.dev/contribute/). You don't need an account.
+- [How decisions are made](GOVERNANCE.md)
 
-The code is open source under the [MIT License](LICENSE). You can use it for anything, including a for-profit business.
+## Licence
 
-The data is not open source. Prices, places and transporters are free to look up through the API, but you may not copy the list or resell it. See the [data terms](DATA-TERMS.md).
+The code is under the [MIT License](LICENSE), so you can use it for anything, including a
+business.
 
----
-
-*Itafika, so that any shop can simply say: it will arrive.*
+The data is not open source. You can look prices up for free, but you may not copy the list or
+resell it. See the [data terms](DATA-TERMS.md).

@@ -1,88 +1,51 @@
-# Project Status
+# Status
 
-This project is currently being built as a delivery orchestration API/control plane for ecommerce checkout.
+*Last updated 22 December 2026*
 
-This page shows what is currently working and what is still being built. Use it together with these other docs:
+The API is live, and a shop can get prices, book and track with it. Two things hold it back:
+prices cover only light parcels, and most transporters never see the booking.
 
-- `README.md`: high-level overview.
-- `docs/Itafika-Concept-Doc.md`: long-term vision.
-- `docs/next-phase.md`: what we are working on next.
-- `spec/`: the technical rules and data format.
+## Working now
 
-## What works now
+- **Places.** Search about 490 pickup points in 375 towns.
+- **Prices.** About 1,480 real prices from Posta, Easy Coach, ENA Coach and ParcelGrid. You can send
+  from 36 towns.
+- **Booking and tracking.** Book a quote, get a tracking ID, and record each step.
+- **Suggestions.** Anyone can add or correct a price, place, transporter or type of transport on
+  the [website](https://itafika-tuu.pages.dev/contribute/), without an account.
+- **Review.** Suggestions wait on a private page until a reviewer approves them.
+- **Provider API.** A transporter with its own system can answer bookings and update tracking.
 
-Phase 1 and the Phase 2 code are in place:
+## Not good enough yet
 
-- **Project structure:** An organized code repository.
-- **Core engine:** The code that calculates delivery options and prices.
-- **API:** A working version of the API on Cloudflare.
-- **Adapters:** Examples of how to connect to delivery providers.
-- **Database:** Tools to manage and search our data.
-- **Validation:** Automated checks to make sure our data is correct.
-- **Testing:** Automated tests to ensure everything works as expected.
-- **Live API:** A version of the API you can try right now.
-- **Shop example:** A simple example of an online shop using Itafika.
-- **Portal:** Public pages to suggest data, which need no account, and one private page to review suggestions (ADR 0028).
+- **Only light parcels have prices.** The limit is 5 kg for Posta, 7 kg for Easy Coach and ENA Coach,
+  and 2 kg for ParcelGrid. Heavier parcels get no options.
+- **Many towns can receive but not send.** Posta and ParcelGrid prices are only from Nairobi. The bus
+  companies cover Mombasa, the Rift Valley and western Kenya, so Nyeri, Meru, Thika, Embu and
+  Malindi can't send yet.
+- **A shop must pick the right starting place.** Prices are tied to one place in each town, not to
+  the whole town.
+- **There is no door delivery.** Every price so far is for collecting at an office.
+- **Most transporters have no price.** About 345 are listed, and four have prices. There are no
+  matatu or boda prices yet.
+- **Bookings don't reach most transporters.** Unless a transporter uses the provider API, the shop
+  has to contact it and record the answer.
+- **Tracking updates have no sign-in.** Anyone who has a tracking ID can add an update
+  ([ADR 0012](decisions/0012-add-manual-tracking-event-updates.md)).
+- **Reliability scores are opinions.** Nothing measures them yet
+  ([ADR 0021](decisions/0021-reliability-score-is-asserted-not-measured.md)).
 
-## What the API can do today
+## Next
 
-The API supports these actions:
+1. **More prices.** Heavier parcels, towns that can't send yet, and matatu parcel desks.
+2. **Booking links.** A private link for each booking, so a transporter can accept it on a phone
+   without an account ([ADR 0028](decisions/0028-no-public-accounts.md)).
+3. **Sign-in for tracking updates,** so that only the shop or the transporter can change a
+   delivery.
 
-- List all locations (`zones`) and search for them by name.
-- See when each town's data was last updated.
-- Browse different delivery modes and options for each town.
-- Get delivery quotes (prices and times).
-- Create delivery orchestration state from a selected quote and get a tracking ID.
-- Track a parcel and see its history.
-- Add manual updates to a delivery.
-- Take suggested data changes, and let moderators approve or reject them.
-- Let invited providers suggest their own prices, answer bookings, and update tracking.
+## Later
 
-Current behavior is simple:
+- A direct connection to a courier that has its own system
+- Reliability measured from real deliveries
 
-- Quotes come from the data we've already added to the system.
-- Quotes are valid for 24 hours.
-- You can only book a quote once.
-- Tracking uses one status flow across providers.
-- Shops keep customer, order and contact data. Itafika stores only the shop's order reference and optional handoff link (ADR 0025); contact fields sent with a booking are ignored.
-- A provider with an API token has 24 hours to answer a booking. A booking with any other provider stays requested until the shop records the answer.
-
-## What is still being improved
-
-Some parts of the project are just starting out:
-
-- **Price freshness:** Prices come from public price lists and from people who use these services. Keeping them fresh is community work: checking prices, updating them, and recording a source for every one.
-- **Tracking updates:** Tracking works through booking events, manual updates, and updates from providers through the API. Anyone with a tracking ID can add a manual update, because that route has no sign-in yet (ADR 0012).
-- **Data coverage:** Prices so far come from the lists that Posta, Easy Coach and ParcelGrid publish, and cover only their lightest weight band. Most licensed transporters are listed without a price.
-
-## What is planned for the future
-
-These are big features we want to add as the project grows:
-
-- Live connections to couriers that have their own systems.
-- Automatic background tasks (like checking for tracking updates).
-- Better tools for handling complicated delivery steps and retries.
-
-## Live API
-
-The live API is running here:
-
-`https://itafika-api.emcie4.workers.dev`
-
-If you want to run it on your own computer or deploy it yourself, see [`docs/deploy-worker.md`](deploy-worker.md).
-
-## What we are working on right now
-
-Now we are focused on:
-
-- **Adding more data:** Replacing test prices with real ones and adding more towns.
-- **Booking links:** A private link for each booking, so a provider can answer it without an account (ADR 0028).
-
-## How to contribute
-
-If you are helping out, use these labels so everyone knows what to expect:
-
-- `Working now`
-- `Partly ready`
-- `Rules set, but not yet built`
-- `Planned`
+Other countries, and an app for riders, aren't planned.

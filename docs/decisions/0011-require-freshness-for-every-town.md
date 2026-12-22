@@ -1,36 +1,26 @@
-# ADR 0011: Ensure all towns have freshness data
+# ADR 0011: Every town has an "updated" date
 
 **Status:** Accepted
 **Date:** 2026-06-08
 
 ## Context
 
-We want to make sure every town in our dataset has information about how recently its data was updated. Currently, some towns are missing this data.
+Some towns had no date, so `/v1/freshness` left them out.
 
 ## Decision
 
-Every town listed in `zones.csv` must have a corresponding entry in `freshness.csv`. Our data validator will enforce this.
+Every town in `zones.csv` must also be in `freshness.csv`. `pnpm data:validate` checks this.
 
 ## Rejected options
 
-### Keep freshness optional per town
+### Leave the date optional
 
-Rejected because it weakens the meaning of dataset freshness and makes the `/v1/freshness` endpoint incomplete by accident.
+Rejected because nobody could tell a missing town from a mistake.
 
-### Infer freshness from the most recent rate source
+### Work the date out from the prices
 
-Rejected because the project already models freshness explicitly, and provenance strings are not a reliable date source.
+Rejected because a price's source is free text, not a date.
 
 ## Consequences
 
-Positive:
-
-- every published town has explicit staleness metadata
-- contributors get a clear rule when adding towns
-- the dataset API remains complete and predictable
-
-Tradeoffs:
-
-- small extra maintenance burden when adding a new town
-
-That burden is acceptable because the data contract becomes clearer and more trustworthy.
+- Adding a town means adding its date too.

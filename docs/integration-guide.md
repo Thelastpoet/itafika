@@ -1,37 +1,22 @@
-# Integration Guide: Using Itafika in Your Checkout
+# Add Itafika to your checkout
 
-This guide is for developers who want to add delivery orchestration to their online shop without rebuilding Kenyan route, stage, provider, and pricing knowledge. You make a few API calls, and Itafika returns checkout-ready delivery options, provider handoff state, and tracking state.
+Your shop asks Itafika for delivery options, shows them to the customer, books the one they pick
+and follows the parcel. It takes four calls.
 
-You can find a working example in [`examples/simple-shop`](../examples/simple-shop). This guide walks you through the flow step by step.
+[`examples/simple-shop`](../examples/simple-shop) is a script that makes the same calls.
 
-- **What Itafika gives you:** Delivery options between two locations, prices, estimated times, provider handoff state, and tracking state.
-- **What your shop owns:** Checkout, orders, customer records, contact details, payment, and customer-specific handoff information.
+## Before you start
 
-## Base URL and Auth
+- The address is `https://itafika-api.emcie4.workers.dev`. You don't need a key or an account.
+- **Call it from your server, not from the customer's browser.** Browsers block calls from other
+  websites to this API.
+- One internet address can look up 120 prices a minute. All your customers share that limit if
+  your shop runs on one server.
+- [Check what works today](status.md). Prices cover light parcels only.
 
-You can use the live API here:
+## 1. Find the customer's place
 
-```
-https://itafika-api.emcie4.workers.dev
-```
-
-Right now, there is no password or API key needed, so anyone can use it. We are using version 1 of the API (`/v1`).
-
-If something goes wrong, the API will return an error like this:
-
-```json
-{ "error": { "code": "invalid_request", "message": "details about what went wrong" } }
-```
-
-## How it works
-
-There are four simple steps:
-
-### 1. Find the customer's location
-
-Delivery in Kenya often uses **stages and hubs rather than street addresses**. For example, a customer might want their parcel dropped at "the stage behind the chemist."
-
-Itafika uses *zone IDs* to identify these locations. You can search for a location using `GET /v1/zones/search?q=`:
+Itafika uses places such as offices and stages instead of street addresses. Search by name:
 
 ```bash
 curl "https://itafika-api.emcie4.workers.dev/v1/zones/search?q=Nakuru"
@@ -45,11 +30,19 @@ curl "https://itafika-api.emcie4.workers.dev/v1/zones/search?q=Nakuru"
 }
 ```
 
-Show these matches to the customer in a dropdown and save the `id` of the one they pick.
+Let the customer pick one, and keep its `id`. A town can have several places, and each transporter
+serves its own. Your starting place matters too: use `ZONE_NBI_CBD_01` in Nairobi. Elsewhere, try
+your town's bus offices until one returns prices. To see who serves a town, call `/v1/options` with the town:
 
-### 2. Show delivery options and prices
+```bash
+curl "https://itafika-api.emcie4.workers.dev/v1/options?origin_zone_id=ZONE_NBI_CBD_01&destination_town=Nakuru"
+```
 
-Send the origin, destination, and package weight to `POST /v1/quotes`:
+It needs no weight. Its prices are only a starting point, so get the real one in the next step.
+
+## 2. Show the options
+
+Send where the parcel starts, where it goes and its weight:
 
 ```bash
 curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
@@ -75,24 +68,25 @@ curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
 }
 ```
 
-Quotes are shown with the cheapest options first. Each option includes:
+The cheapest option comes first.
 
 | Field | Meaning |
 |---|---|
-| `quote_id` | Use this ID to book the delivery. It expires after 24 hours. |
-| `provider_type` | The type of delivery (e.g., boda, matatu, courier). |
-| `provider_name` | The name of the company to show the customer. |
-| `estimated_cost_kes` | The price in Kenya Shillings. Weight is rounded up to a whole kg. |
-| `estimated_time` | How long it will take (e.g., "3 hours", "next day"). |
-| `collection_type` | `office_pickup` (the customer collects) or `door_delivery`. |
-| `collection_point` | For `office_pickup`, the stage or office where the customer collects. |
-| `reliability_score` | A score from 0 to 1 suggested by the community, not measured. Left out when unknown. |
+| `quote_id` | Use this to book. It lasts 24 hours. |
+| `provider_type` | The type of transport, such as `bus`. `/v1/modes` has the names to show. |
+| `provider_name` | The transporter's name. |
+| `estimated_cost_kes` | The price in shillings, with the weight rounded up to a whole kilogram. |
+| `estimated_time` | How long it takes, as text to show the customer. |
+| `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
+| `collection_point` | Where the customer collects it. |
+| `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
 
-If the `quotes` list is empty, it means we don't have a provider for that route yet. You should show a "no delivery options" message to the customer.
+An empty `quotes` list means no transporter has a price for that route and weight. Tell the
+customer, and offer another way to deliver.
 
-### 3. Create the delivery orchestration record
+## 3. Book
 
-When the customer confirms their order, create the delivery orchestration record using the selected `quote_id` and your shop's own order reference.
+When the customer pays, send the quote they picked and your own order number:
 
 ```bash
 curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries \
@@ -111,20 +105,34 @@ curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries \
   "quote": { "quote_id": "qt_3eb593ca03cd42dcaa570780", "provider_name": "Posta Kenya (EMS)", "...": "..." },
   "shop_order_ref": "ORDER-12345",
   "shop_handoff_url": "https://shop.example.com/delivery-handoff/ORDER-12345",
-  "created_at": "2026-06-09T07:52:36.261Z"
+  "created_at": "2026-12-22T07:52:36.261Z"
 }
 ```
 
-Two important rules:
+Save the `tracking_id` and keep it private, because anyone who has it can update the delivery.
 
-- **A quote can only be used once.** If you try to book the same `quote_id` again, you will get an error.
-- **A quote expires after 24 hours.** You should get the quote and book it close to the time of purchase.
+A quote can be booked once. Don't send customers' names, phone numbers or addresses. If the
+transporter needs them, put them on a page you control and send its link as `shop_handoff_url`,
+which is optional.
 
-Keep customer names, phone numbers, addresses, and order details in your shop system. The optional `shop_handoff_url` is your controlled provider handoff page or endpoint. Save the `tracking_id` returned by the API.
+### Then contact the transporter
 
-### 4. Track the parcel
+**For most transporters, booking here does not tell them about the parcel.** Contact them
+yourself, then record the answer:
 
-Use `GET /v1/deliveries/{tracking_id}/track` to show delivery state in your shop:
+```bash
+curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/events \
+  -H 'content-type: application/json' \
+  -d '{"status":"booking_confirmed"}'
+```
+
+Send `delivery_cancelled` if they say no.
+
+A transporter that uses the [provider API](provider-api.md) gets the booking and answers it
+directly. Until it does, updates from you return `409`. If it doesn't answer within 24 hours, the
+booking is cancelled and you can get a new quote.
+
+## 4. Track
 
 ```bash
 curl https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/track
@@ -135,51 +143,44 @@ curl https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9d
   "tracking_id": "trk_85ddbd2f2a6b492b9db48f8eb2515ce4",
   "status": "booking_requested",
   "history": [
-    { "status": "booking_requested", "at": "2026-06-09T07:52:36.261Z" }
+    { "status": "booking_requested", "at": "2026-12-22T07:52:36.261Z" }
   ]
 }
 ```
 
-A provider that uses the Itafika provider API has 24 hours to accept the booking; if it does not, the delivery is cancelled and you can request a new quote. Any other provider has to be asked outside Itafika. The delivery stays `booking_requested` until you record the answer with `POST /v1/deliveries/{tracking_id}/events`: send `booking_confirmed` when the provider accepts, or `delivery_cancelled` if it does not.
-
-Delivery state uses one universal status flow. It never moves backwards, some steps may be skipped, and a delivery can only be cancelled before pickup:
+Add later steps with the same `/events` call. A parcel can skip steps but never go back, and it
+can be cancelled only before it is picked up.
 
 | Status | Meaning |
 |---|---|
-| `booking_requested` | The shop selected a quote and requested provider handoff. |
-| `booking_confirmed` | The provider accepted the booking. |
-| `package_picked` | The parcel has entered the provider's delivery flow. |
-| `in_transit` | The parcel is on its way. |
-| `at_sorting_hub` | The parcel is at a sorting or transfer point. |
-| `ready_for_pickup` | The parcel has arrived at the selected pickup point. |
-| `delivered` | The provider marked the delivery complete. |
-| `delivery_cancelled` | The provider handoff ended without an active delivery. |
+| `booking_requested` | You booked, and the transporter hasn't agreed yet. |
+| `booking_confirmed` | The transporter agreed. |
+| `package_picked` | The transporter has the parcel. |
+| `in_transit` | It is on the way. |
+| `at_sorting_hub` | It is at a sorting or transfer point. |
+| `ready_for_pickup` | The customer can collect it. |
+| `delivered` | The customer has it. |
+| `delivery_cancelled` | The booking was cancelled. |
 
-## Handling errors
+## Errors
 
-Check the HTTP status and the `error.code`:
+Errors look like this:
 
-| Situation | Status | Notes |
+```json
+{ "error": { "code": "invalid_request", "message": "quote_id must be a valid quote identifier" } }
+```
+
+| Status | `error.code` | What to do |
 |---|---|---|
-| Bad request | `400` | `error.code: invalid_request` |
-| Unknown location ID | `404` | Use the search API to find the correct ID first. |
-| Expired or already used quote | `404` | Get a new quote and book again. |
-| Update to a booking the provider has not answered | `409` | `error.code: invalid_task_state` |
-| Too many price lookups (120 a minute from one address), or suggestions sent too quickly | `429` | `error.code: rate_limited`. Wait a minute. |
-| Status that cannot follow the current one | `409` | `error.code: invalid_status_transition` |
-| No delivery options found | `200` | This is not an error. The `quotes` list will just be empty. |
-
-## Customizing
-
-Itafika is open source, so you can change how it works for your shop. You can use your own negotiated prices with couriers, hide certain delivery methods, or change how options are ranked. You get a strong foundation for free, and you can build exactly what you need on top of it.
+| `400` | `invalid_request` | Fix the request. The message says what is wrong. |
+| `404` | `not_found` | The place or tracking ID is unknown, or the quote is unknown, expired or already booked. Get a new quote. |
+| `409` | `invalid_task_state` | The transporter hasn't answered the booking yet. |
+| `409` | `invalid_status_transition` | That status can't follow the current one. |
+| `429` | `rate_limited` | Too many lookups. Wait a minute. |
 
 ## Using the data
 
-Looking up prices is free, including for a business. You may not copy the price list or resell it. See the [data terms](../DATA-TERMS.md).
+Looking up prices is free, including for a business. You may not copy the price list or resell it.
+See the [data terms](../DATA-TERMS.md).
 
-## Reference
-
-- Runnable example: [`examples/simple-shop`](../examples/simple-shop)
-- Full contract (every field, type, example): [`spec/openapi.yaml`](../spec/openapi.yaml)
-- Delivery orchestration boundary: [`docs/decisions/0025-delivery-orchestration-boundary.md`](decisions/0025-delivery-orchestration-boundary.md)
-- Current implementation status: [`docs/status.md`](status.md)
+Every field is in [`spec/openapi.yaml`](../spec/openapi.yaml).

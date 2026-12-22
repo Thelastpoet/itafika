@@ -1,63 +1,47 @@
-# Contributing to Itafika
+# Contributing
 
-Itafika only works if the people who depend on it help build it. The most valuable contributions are not always code. Knowing that *"a sub-5kg box from Nairobi to Nyeri goes on Mololine for KES 400, leaves the stage hourly, and you collect it at the Nyeri main stage"* is exactly the kind of knowledge this project exists to capture.
+## Add a price or a place
 
-There are three ways to contribute, from easiest to most involved.
+This helps most, and you don't need to write code. Use the
+[form on the website](https://itafika-tuu.pages.dev/contribute/). [How to help with delivery
+data](docs/contribute-data.md) explains what to add.
 
-Before you start, check [`docs/status.md`](docs/status.md). It explains what is already implemented, what is partial, and what is still planned.
-Maintainers preparing a release or milestone should also use [`docs/release-checklist.md`](docs/release-checklist.md).
+Please don't send prices in a pull request. The real list isn't kept in this repository, and
+[`spec/data/`](spec/data/) is only a sample.
 
-Also read [`docs/engineering-principles.md`](docs/engineering-principles.md). It sets the rules for boundaries, policy ownership, and how we avoid architectural drift.
+## Change the code
 
-## 1. Contribute data (no code required)
+1. Get it running with the [README](README.md#run-it-on-your-computer).
+2. Read [how it works](docs/how-it-works.md) and the
+   [engineering principles](docs/engineering-principles.md).
+3. For anything large, open an issue first so we can agree on the approach.
+4. Make the change, with a test for the behaviour you changed.
+5. Run the checks:
 
-This is the most useful thing most people can do. Add a price, a place or a transporter at
-<https://itafika-tuu.pages.dev/contribute/>. You don't need an account. Say **how you know** it,
-because that is what makes the data trustworthy.
+   ```bash
+   pnpm data:validate
+   pnpm typecheck
+   pnpm test
+   ```
 
-Rates drift. Correcting a stale rate is just as valuable as adding a new one.
+6. Open a pull request that says what changed and why.
 
-The data is not kept in this repository; [`spec/data/`](spec/data/) is only a sample. What you
-send is covered by the [data terms](DATA-TERMS.md). For more, read
-[`docs/contribute-data.md`](docs/contribute-data.md).
+### If you change the API
 
-## 2. Contribute a provider adapter
+Shops depend on `/v1`, so the contract changes before the code does. Follow the
+[API change checklist](docs/spec-change-checklist.md).
 
-An adapter teaches Itafika how to talk to one provider: a courier's rate API, a SACCO's parcel desk, a rider pool. Every adapter implements one interface, `LogisticsProviderInterface`, so the core engine never changes.
+### If you connect a transporter
 
-Read the full contract in [`spec/adapter-contract.md`](spec/adapter-contract.md). In short, an adapter answers three questions for its provider: *can you serve this route?*, *what would it cost and how long?*, and (later phases) *here's a booking, take it.*
+A transporter with only a price list needs no code. Add its prices on the website. To connect one
+that has its own system, read the [adapter contract](spec/adapter-contract.md).
 
-The adapter contract is defined in [`spec/adapter-contract.md`](spec/adapter-contract.md), and the repository now includes a reference `packages/adapters/` package. Start from the static adapter there and extend it for your provider.
+## Licence
 
-## 3. Contribute to the core / Worker
+By sending code, you agree to share it under the [MIT License](LICENSE). Data you send on the
+website is covered by the [data terms](DATA-TERMS.md).
 
-The reference implementation is a Cloudflare Worker written in TypeScript. The Worker exposes the API, the core routing engine computes quotes, and D1 stores zones, providers, rates, deliveries, and tracking events.
+## Questions
 
-Cloudflare primitives are used only where they match the job:
-
-- **Workers** serve the HTTP API.
-- **D1** stores the relational dataset and Phase 1 delivery records.
-- **Workflows**, **Queues**, and **Durable Objects** are reserved for later phases, for example a booking handoff that sends a message to a parcel desk and waits for a human confirmation. None of them are in use today; Phase 1 runs on Workers and D1 alone.
-
-Because the **spec is the source of truth**, changes that affect the API contract start with a change to [`spec/openapi.yaml`](spec/openapi.yaml) and a short ADR (see [`docs/decisions/`](docs/decisions/)), never with code alone. This keeps the standard and the reference implementation from drifting apart.
-
-If you are making a contract change, use [`docs/spec-change-checklist.md`](docs/spec-change-checklist.md).
-
----
-
-## Ground rules
-
-- **The spec leads.** Any change to endpoints, fields, or types is a change to `spec/openapi.yaml` first, then the code follows. Implementation-only changes that contradict the spec will be asked to fix the spec instead.
-- **Backwards compatibility.** Shops build against `/v1`. Breaking changes wait for `/v2` and a deprecation window.
-- **Provenance over precision.** A roughly-right rate with a clear source beats a confidently-wrong one with none.
-- **Be kind.** Many contributors are domain experts (riders, agents, SACCO staff) who may not be developers. Their knowledge is the point.
-
-## Pull request checklist
-
-- [ ] If it touches the API surface, `spec/openapi.yaml` is updated and an ADR is added/linked.
-- [ ] If you add adapter code, it follows `LogisticsProviderInterface` and includes tests with the contribution.
-- [ ] You agree to license your code under the project's [MIT License](LICENSE).
-
-## Getting help
-
-Open an issue with the `question` label. If you're unsure whether something belongs in the spec, the core engine, or the Worker, ask before writing a lot of code. It saves everyone time.
+[Open an issue](https://github.com/Thelastpoet/itafika/issues). Be kind: many people here know
+delivery well and have never written code.
