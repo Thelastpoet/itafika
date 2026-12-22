@@ -1,7 +1,7 @@
 import { applyD1Migrations, env, reset, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { providerTokenHash } from "../src/provider-auth.js";
+import { tokenHash } from "../src/provider-auth.js";
 import { runDailyMaintenance } from "../src/maintenance.js";
 import { reviewer } from "./access.js";
 
@@ -29,18 +29,19 @@ beforeEach(async () => {
 		env.itafika.prepare(rate).bind("mololine", "ZONE_NBI_CBD_01", "ZONE_ELD_MAIN", 500, 20, "5 hours", null, "test"),
 		env.itafika
 			.prepare("INSERT OR IGNORE INTO provider_accounts (id, provider_id, display_name, token_hash, status, created_at) VALUES (?,?,?,?,'active',?)")
-			.bind("pa_00000000000000000000000a", "mololine", "Mololine desk", await providerTokenHash("regression-provider-token"), "2026-06-22T00:00:00.000Z"),
+			.bind("pa_00000000000000000000000a", "mololine", "Mololine desk", await tokenHash("regression-provider-token"), "2026-06-22T00:00:00.000Z"),
 	]);
 });
 
-async function book(extra: Record<string, unknown> = {}): Promise<{ trackingId: string; taskId: string }> {
+async function book(extra: Record<string, unknown> = {}): Promise<{ trackingId: string; taskId: string; shop: HeadersInit }> {
 	const quoted = await post("/v1/quotes", { origin_zone_id: "ZONE_NBI_CBD_01", destination_zone_id: "ZONE_ELD_MAIN", package_weight_kg: 1 });
 	const { quotes } = (await quoted.json()) as { quotes: { quote_id: string }[] };
 	const res = await post("/v1/deliveries", { quote_id: quotes[0]!.quote_id, shop_order_ref: "ORDER-R", ...extra });
 	expect(res.status).toBe(201);
-	const { tracking_id } = (await res.json()) as { tracking_id: string };
+	const { tracking_id, update_key } = (await res.json()) as { tracking_id: string; update_key: string };
+	const shop = { "content-type": "application/json", authorization: `Bearer ${update_key}` };
 	const task = await env.itafika.prepare("SELECT id FROM provider_booking_tasks WHERE delivery_tracking_id = ?").bind(tracking_id).first<{ id: string }>();
-	return { trackingId: tracking_id, taskId: task!.id };
+	return { trackingId: tracking_id, taskId: task!.id, shop };
 }
 
 const statuses = async (trackingId: string) => {
@@ -104,10 +105,10 @@ describe("booking", () => {
 		expect(row).toEqual({ recipient_name: null, recipient_phone: null, recipient_id_number: null, instructions: null });
 	});
 
-	it("does not let the public events route bypass provider acceptance", async () => {
-		const { trackingId } = await book();
+	it("does not let the shop's events route bypass provider acceptance", async () => {
+		const { trackingId, shop } = await book();
 		for (const status of ["booking_confirmed", "delivery_cancelled"]) {
-			const res = await post(`/v1/deliveries/${trackingId}/events`, { status });
+			const res = await post(`/v1/deliveries/${trackingId}/events`, { status }, shop);
 			expect(res.status).toBe(409);
 			expect(await errorCode(res)).toBe("invalid_task_state");
 		}
@@ -133,11 +134,11 @@ describe("booking", () => {
 	});
 
 	it("cannot cancel a parcel after pickup, and refuses notes over 500 characters", async () => {
-		const { trackingId, taskId } = await book();
+		const { trackingId, taskId, shop } = await book();
 		await post(`/v1/provider/bookings/${taskId}/accept`, {}, PROVIDER);
 		expect((await post(`/v1/provider/bookings/${taskId}/events`, { status: "package_picked", note: "x".repeat(501) }, PROVIDER)).status).toBe(400);
 		expect((await post(`/v1/provider/bookings/${taskId}/events`, { status: "package_picked" }, PROVIDER)).status).toBe(200);
-		expect((await post(`/v1/deliveries/${trackingId}/events`, { status: "delivery_cancelled" })).status).toBe(409);
+		expect((await post(`/v1/deliveries/${trackingId}/events`, { status: "delivery_cancelled" }, shop)).status).toBe(409);
 	});
 });
 

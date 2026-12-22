@@ -58,6 +58,7 @@ interface ProviderQuote {
   estimated_cost_kes: number;            // a whole number
   estimated_time: string;                // e.g. "45 mins", "next day"
   reliability_score?: number;            // replaces the one in ProviderInfo
+  drop_off_point?: CollectionPoint;      // where the shop takes the parcel (ADR 0032)
   collection_type: CollectionType;       // office_pickup or door_delivery (ADR 0016)
   collection_point?: CollectionPoint;    // for office_pickup, where to collect
 }

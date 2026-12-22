@@ -15,6 +15,7 @@ import { reviewerEmail } from "./access.js";
 import {
   appendTrackingEvent,
   hasPendingProviderTask,
+  isUpdateKey,
   listChangeLog,
   listFreshness,
   listModes,
@@ -41,7 +42,7 @@ import {
 import { findListedPrice, listNames } from "./names-service.js";
 import { listOptions } from "./options-service.js";
 import { safeUtcTimestampKey } from "./policy.js";
-import { authenticateProvider } from "./provider-auth.js";
+import { authenticateProvider, bearerToken } from "./provider-auth.js";
 import {
   answerProviderBooking,
   appendProviderBookingEvent,
@@ -173,11 +174,16 @@ async function handleCreateDelivery(request: Request, env: Env): Promise<Respons
 }
 
 async function handleCreateTrackingEvent(request: Request, env: Env, trackingId: string): Promise<Response> {
+  const key = bearerToken(request);
+  if (key === null || !(await isUpdateKey(env.itafika, trackingId, key))) {
+    return fail("unauthorized", "send the update_key from the booking as a bearer token", 401);
+  }
+
   const body = await readBody(request);
   if (!isTrackingStatus(body.status)) throw new InvalidRequest("status must be a tracking status");
   const note = readOptionalNote(body);
 
-  // This route needs no sign-in, so it must not answer a booking on the provider's behalf.
+  // The shop must not answer a booking on the provider's behalf.
   if (await hasPendingProviderTask(env.itafika, trackingId)) {
     return fail("invalid_task_state", "the provider has not answered this booking yet", 409);
   }

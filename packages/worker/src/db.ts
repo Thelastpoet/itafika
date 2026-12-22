@@ -18,6 +18,7 @@ import type {
   Zone,
   ZoneType,
 } from "@itafika/core";
+import { tokenHash } from "./provider-auth.js";
 import type { PersistableQuote } from "./quote-service.js";
 
 interface ZoneRow {
@@ -70,6 +71,9 @@ export interface QuoteRow {
   reliability_score: number | null;
   origin_zone_id: string;
   destination_zone_id: string;
+  drop_off_zone_id: string | null;
+  drop_off_name: string | null;
+  drop_off_town: string | null;
   collection_type: Quote["collection_type"] | null;
   collection_point_zone_id: string | null;
   collection_point_name: string | null;
@@ -96,6 +100,10 @@ function toQuote(r: QuoteRow): Quote {
     estimated_time: r.estimated_time,
   };
   if (r.reliability_score !== null) quote.reliability_score = r.reliability_score;
+  if (r.drop_off_zone_id !== null && r.drop_off_name !== null) {
+    quote.drop_off_point = { zone_id: r.drop_off_zone_id, name: r.drop_off_name };
+    if (r.drop_off_town !== null) quote.drop_off_point.town = r.drop_off_town;
+  }
   if (r.collection_type !== null) quote.collection_type = r.collection_type;
   if (r.collection_point_zone_id !== null && r.collection_point_name !== null) {
     quote.collection_point = { zone_id: r.collection_point_zone_id, name: r.collection_point_name };
@@ -131,11 +139,6 @@ export async function listZones(db: D1Database, filters: ZoneFilters, limit: num
     .bind(...binds, limit)
     .all<ZoneRow>();
   return results.map(toZone);
-}
-
-export async function getZone(db: D1Database, id: string): Promise<Zone | null> {
-  const row = await db.prepare("SELECT * FROM zones WHERE id = ?").bind(id).first<ZoneRow>();
-  return row ? toZone(row) : null;
 }
 
 export async function searchZones(db: D1Database, q: string, limit: number): Promise<Zone[]> {
@@ -185,40 +188,61 @@ export async function zonesExist(db: D1Database, ...ids: string[]): Promise<bool
   return (row?.n ?? 0) === unique.length;
 }
 
-export async function loadQuoteData(db: D1Database, originZoneId: string, destinationZoneId: string): Promise<QuoteData> {
-  const [ratesRes, providersRes] = await db.batch<RateRow | ProviderRow>([
-    db
-      .prepare("SELECT * FROM rates WHERE origin_zone_id = ? AND destination_zone_id = ?")
-      .bind(originZoneId, destinationZoneId),
+/**
+ * Rates that start anywhere in the town of the place in ?1 (ADR 0031). A provider's own rate
+ * from that exact place replaces its rates from the rest of the town.
+ */
+const RATES_FROM_TOWN = `
+  SELECT * FROM rates
+  WHERE origin_zone_id IN (SELECT id FROM zones WHERE town = (SELECT town FROM zones WHERE id = ?1))
+    AND destination_zone_id <> ?1
+    AND (origin_zone_id = ?1 OR NOT EXISTS (
+      SELECT 1 FROM rates AS own
+      WHERE own.provider_id = rates.provider_id
+        AND own.origin_zone_id = ?1
+        AND own.destination_zone_id = rates.destination_zone_id
+    ))`;
+
+/** Every place in the town of the place in ?1, so an adapter can name where each rate starts. */
+const ZONES_IN_TOWN = "SELECT * FROM zones WHERE town = (SELECT town FROM zones WHERE id = ?1)";
+
+export async function loadQuoteData(
+  db: D1Database,
+  originZoneId: string,
+  destinationZoneId: string,
+): Promise<QuoteData & { zones: Zone[] }> {
+  const [ratesRes, providersRes, zonesRes] = await db.batch<RateRow | ProviderRow | ZoneRow>([
+    db.prepare(`${RATES_FROM_TOWN} AND destination_zone_id = ?2`).bind(originZoneId, destinationZoneId),
     db.prepare("SELECT * FROM providers"),
+    db.prepare(`${ZONES_IN_TOWN} OR id = ?2`).bind(originZoneId, destinationZoneId),
   ]);
   return {
     rates: (ratesRes.results as RateRow[]).map(toRate),
     providers: (providersRes.results as ProviderRow[]).map(toProvider),
+    zones: (zonesRes.results as ZoneRow[]).map(toZone),
   };
 }
 
 export interface CoverageData {
-  destinationZones: Zone[];
+  zones: Zone[];
   rates: Rate[];
   providers: Provider[];
 }
 
 /**
- * Loads what discovery (/v1/options) needs into a town: the town's zones (the
- * candidate collection points), the rates from the origin into them, and the
- * providers. Returns empty destinationZones if the town is unknown.
+ * Loads what discovery (/v1/options) needs into a town: the zones of both
+ * towns (to name each end of a route), the rates between them, and the providers.
  */
 export async function loadCoverageData(db: D1Database, originZoneId: string, destinationTown: string): Promise<CoverageData> {
   const [zonesRes, ratesRes, providersRes] = await db.batch<ZoneRow | RateRow | ProviderRow>([
-    db.prepare("SELECT * FROM zones WHERE town = ? ORDER BY name").bind(destinationTown),
+    db.prepare(`${ZONES_IN_TOWN} OR town = ?2 ORDER BY name`).bind(originZoneId, destinationTown),
     db
-      .prepare("SELECT * FROM rates WHERE origin_zone_id = ? AND destination_zone_id IN (SELECT id FROM zones WHERE town = ?)")
+      .prepare(`${RATES_FROM_TOWN} AND destination_zone_id IN (SELECT id FROM zones WHERE town = ?2)`)
       .bind(originZoneId, destinationTown),
     db.prepare("SELECT * FROM providers"),
   ]);
   return {
-    destinationZones: (zonesRes.results as ZoneRow[]).map(toZone),
+    zones: (zonesRes.results as ZoneRow[]).map(toZone),
     rates: (ratesRes.results as RateRow[]).map(toRate),
     providers: (providersRes.results as ProviderRow[]).map(toProvider),
   };
@@ -238,7 +262,7 @@ export async function persistQuotes(
     quotes.map(({ quote: q, provider_id }) =>
       db
         .prepare(
-          "INSERT INTO quotes (quote_id, provider_id, provider_type, provider_name, estimated_cost_kes, estimated_time, reliability_score, origin_zone_id, destination_zone_id, package_weight_kg, created_at, expires_at, collection_type, collection_point_zone_id, collection_point_name, collection_point_town) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO quotes (quote_id, provider_id, provider_type, provider_name, estimated_cost_kes, estimated_time, reliability_score, origin_zone_id, destination_zone_id, package_weight_kg, created_at, expires_at, collection_type, collection_point_zone_id, collection_point_name, collection_point_town, drop_off_zone_id, drop_off_name, drop_off_town) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(
           q.quote_id,
@@ -257,6 +281,9 @@ export async function persistQuotes(
           q.collection_point?.zone_id ?? null,
           q.collection_point?.name ?? null,
           q.collection_point?.town ?? null,
+          q.drop_off_point?.zone_id ?? null,
+          q.drop_off_point?.name ?? null,
+          q.drop_off_point?.town ?? null,
         ),
     ),
   );
@@ -327,6 +354,8 @@ export async function appendTrackingEvent(
 
 export interface DeliveryBookingRecordArgs {
   trackingId: string;
+  /** Given to the shop once. Only its hash is stored. */
+  updateKey: string;
   quoteRow: QuoteRow;
   request: DeliveryRequest;
   now: string;
@@ -339,7 +368,7 @@ export interface DeliveryBookingRecordArgs {
  * never leaves half a booking. Returns null if the quote was booked in the meantime.
  */
 export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookingRecordArgs): Promise<Delivery | null> {
-  const { trackingId, quoteRow, request, now, handoff } = args;
+  const { trackingId, updateKey, quoteRow, request, now, handoff } = args;
 
   const handoffStatements =
     "task" in handoff
@@ -356,7 +385,7 @@ export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookin
     await db.batch([
       db
         .prepare(
-          "INSERT INTO deliveries (tracking_id, quote_id, status, provider_ref, shop_order_ref, shop_handoff_url, created_at) VALUES (?,?,'booking_requested',?,?,?,?)",
+          "INSERT INTO deliveries (tracking_id, quote_id, status, provider_ref, shop_order_ref, shop_handoff_url, created_at, update_key_hash) VALUES (?,?,'booking_requested',?,?,?,?,?)",
         )
         .bind(
           trackingId,
@@ -365,6 +394,7 @@ export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookin
           request.shop_order_ref,
           request.shop_handoff_url ?? null,
           now,
+          await tokenHash(updateKey),
         ),
       db
         .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,'booking_requested',?,'booking')")
@@ -379,6 +409,7 @@ export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookin
 
   const delivery: Delivery = {
     tracking_id: trackingId,
+    update_key: updateKey,
     status: "booking_requested",
     quote: toQuote(quoteRow),
     shop_order_ref: request.shop_order_ref,
@@ -436,6 +467,15 @@ export async function getProviderBookingTaskForProvider(
     .prepare("SELECT * FROM provider_booking_tasks WHERE id = ? AND provider_id = ?")
     .bind(taskId, providerId)
     .first<ProviderBookingTaskRow>();
+}
+
+/** Whether this key was given to the shop that booked this delivery (ADR 0033). */
+export async function isUpdateKey(db: D1Database, trackingId: string, key: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS one FROM deliveries WHERE tracking_id = ? AND update_key_hash = ?")
+    .bind(trackingId, await tokenHash(key))
+    .first<{ one: number }>();
+  return row !== null;
 }
 
 export async function hasPendingProviderTask(db: D1Database, trackingId: string): Promise<boolean> {

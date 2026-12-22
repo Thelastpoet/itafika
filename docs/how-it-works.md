@@ -31,7 +31,8 @@ weight, and its prices are only a starting point.
 
 ## Booking
 
-`POST /v1/deliveries` turns a quote into a delivery with a tracking ID. A quote can be booked once.
+`POST /v1/deliveries` turns a quote into a delivery. It returns a tracking ID, which anyone can use
+to follow the parcel, and an update key, which only the shop has. A quote can be booked once.
 What happens next depends on the transporter:
 
 - **It uses the [provider API](provider-api.md).** The booking waits for its answer. After 24
@@ -41,7 +42,7 @@ What happens next depends on the transporter:
 
 ## Tracking
 
-Each status change is added to the delivery's history and never edited. The latest one is the
+The shop needs its update key to add a status. Each status change is added to the delivery's history and never edited. The latest one is the
 current status.
 
 ```

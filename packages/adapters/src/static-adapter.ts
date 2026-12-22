@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { estimateCostKes, rateAppliesToWeight } from "@itafika/core";
-import type { CollectionPoint, Zone } from "@itafika/core";
+import type { CollectionPoint, Rate, Zone } from "@itafika/core";
 import type {
   BookingOrder,
   BookingResult,
@@ -28,11 +28,18 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
     return { zone_id: zone.id, name: zone.name, town: zone.town };
   }
 
+  /** A rate counts for the whole town it starts in (ADR 0031). */
+  #startsFrom(rate: Rate, originZoneId: string): boolean {
+    if (rate.origin_zone_id === originZoneId) return true;
+    const town = this.#zonesById.get(originZoneId)?.town;
+    return town !== undefined && this.#zonesById.get(rate.origin_zone_id)?.town === town;
+  }
+
   async quote(request: Parameters<LogisticsProviderInterface["quote"]>[0]): Promise<ProviderQuote | null> {
     const candidates = this.#rates
       .filter(
         (rate) =>
-          rate.origin_zone_id === request.origin_zone_id &&
+          this.#startsFrom(rate, request.origin_zone_id) &&
           rate.destination_zone_id === request.destination_zone_id &&
           rateAppliesToWeight(rate, request.package_weight_kg),
       )
@@ -43,6 +50,7 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
           collection_type: rate.collection_type,
         };
         if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
+        if (this.#zonesById.has(rate.origin_zone_id)) quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);
         // For office pickup the collection point is the route's destination zone.
         if (rate.collection_type === "office_pickup") {
           quote.collection_point = this.#collectionPoint(rate.destination_zone_id);
@@ -68,7 +76,7 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
     // Group the routes this provider runs into the town by handover type.
     const byType = new Map<ProviderCoverage["collection_type"], { zones: Set<string>; from: number }>();
     for (const rate of this.#rates) {
-      if (rate.origin_zone_id !== query.origin_zone_id) continue;
+      if (!this.#startsFrom(rate, query.origin_zone_id)) continue;
       if (this.#zonesById.get(rate.destination_zone_id)?.town !== query.destination_town) continue;
       const group = byType.get(rate.collection_type) ?? { zones: new Set<string>(), from: Infinity };
       group.zones.add(rate.destination_zone_id);

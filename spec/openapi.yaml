@@ -166,7 +166,9 @@ paths:
         - name: origin_zone_id
           in: query
           required: true
-          description: The shop's pickup zone.
+          description: |
+            Any place in the shop's town. Prices that start anywhere in that town are
+            included (ADR 0031).
           schema: { type: string }
         - name: destination_town
           in: query
@@ -278,6 +280,10 @@ paths:
                     provider_name: Posta Kenya (EMS)
                     estimated_cost_kes: 320
                     estimated_time: within 24 hours
+                    drop_off_point:
+                      zone_id: ZONE_NAIROBI_CBD_01
+                      name: Nairobi GPO (Post Office)
+                      town: Nairobi
                     collection_type: office_pickup
                     collection_point:
                       zone_id: ZONE_NAKURU_CBD_01
@@ -298,8 +304,9 @@ paths:
       tags: [Deliveries]
       summary: Lock in a chosen quote and create a delivery
       description: |
-        Books a quote and returns a tracking ID. Send your own order reference, not the
-        customer's details (ADR 0025).
+        Books a quote and returns a tracking ID and an `update_key`. Send your own order
+        reference, not the customer's details (ADR 0025). Save the key: it is shown only
+        here, and you need it to update the delivery (ADR 0033).
       operationId: createDelivery
       requestBody:
         required: true
@@ -370,7 +377,9 @@ paths:
       tags: [Deliveries]
       summary: Append a tracking event to a delivery
       description: |
-        Adds a manual update to the delivery's unified tracking history. While a
+        Adds a manual update to the delivery's unified tracking history. Send the
+        booking's `update_key` in the header `Authorization: Bearer <update_key>`
+        (ADR 0033). While a
         provider still has to answer the booking, this path returns
         `409 invalid_task_state`: only the provider can accept or decline it
         (ADR 0026).
@@ -400,8 +409,8 @@ paths:
               schema: { $ref: '#/components/schemas/TrackingResponse' }
         '400':
           $ref: '#/components/responses/BadRequest'
-        '404':
-          description: Unknown tracking ID.
+        '401':
+          description: The `update_key` is missing, or isn't the one for this delivery.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1021,7 +1030,11 @@ components:
     QuoteRequest:
       type: object
       properties:
-        origin_zone_id: { type: string }
+        origin_zone_id:
+          type: string
+          description: |
+            Any place in the shop's town. Prices that start anywhere in that town are
+            included (ADR 0031).
         destination_zone_id: { type: string }
         package_weight_kg:
           type: number
@@ -1067,6 +1080,11 @@ components:
             (checkout-delivery direction).
         collection_point:
           $ref: '#/components/schemas/CollectionPoint'
+        drop_off_point:
+          allOf: [{ $ref: '#/components/schemas/CollectionPoint' }]
+          description: |
+            Where the shop takes the parcel. It is in the shop's town, but may not be the
+            place sent as `origin_zone_id` (ADR 0032).
       required: [quote_id, provider_type, provider_name, estimated_cost_kes, estimated_time]
 
     CollectionPoint:
@@ -1495,6 +1513,12 @@ components:
           type: string
           description: Use with GET /v1/deliveries/{tracking_id}/track.
           pattern: '^trk_[a-f0-9]{32}$'
+        update_key:
+          type: string
+          description: |
+            Secret that lets the shop update this delivery. Shown once, so save it. Keep it
+            on your server and never send it to the customer (ADR 0033).
+          pattern: '^key_[a-f0-9]{32}$'
         status: { $ref: '#/components/schemas/TrackingStatus' }
         quote: { $ref: '#/components/schemas/Quote' }
         shop_order_ref:
@@ -1505,7 +1529,7 @@ components:
           format: uri
           description: Optional shop-owned provider handoff URL. Absent when the shop sent none.
         created_at: { type: string, format: date-time }
-      required: [tracking_id, status, quote, shop_order_ref, created_at]
+      required: [tracking_id, update_key, status, quote, shop_order_ref, created_at]
 
     TrackingEvent:
       type: object

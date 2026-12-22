@@ -31,6 +31,11 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "provider_name": "Posta Kenya (EMS)",
       "estimated_cost_kes": 320,
       "estimated_time": "within 24 hours",
+      "drop_off_point": {
+        "zone_id": "ZONE_NAIROBI_CBD_01",
+        "name": "Nairobi GPO (Post Office)",
+        "town": "Nairobi"
+      },
       "collection_type": "office_pickup",
       "collection_point": {
         "zone_id": "ZONE_NAKURU_CBD_01",
