@@ -180,6 +180,11 @@ function providerItems(name: string, type: string, modeLabel: string, source: st
 
 const hasErrors = (errors: Errors) => Object.values(errors).some(Boolean);
 
+const DROP_OFF_OPTIONS: Option[] = [
+  { value: "office_drop_off", label: "You take it to them" },
+  { value: "shop_pickup", label: "They come for it" },
+];
+
 const COLLECTION_OPTIONS: Option[] = [
   { value: "office_pickup", label: "Collects it" },
   { value: "door_delivery", label: "Delivered to their door" },
@@ -202,6 +207,7 @@ const EMPTY_PRICE: PriceValues = {
   cost_per_kg_kes: "0",
   est_time: "",
   max_weight_kg: "",
+  drop_off_type: "office_drop_off",
   collection_type: "office_pickup",
   source: "",
 };
@@ -276,6 +282,14 @@ function PriceFields({
         value={values.est_time}
         onChange={(est_time) => set({ est_time })}
         error={errors.est_time}
+      />
+      <ChoiceField
+        label="How do they get the parcel from the sender?"
+        name="drop_off_type"
+        options={DROP_OFF_OPTIONS}
+        value={values.drop_off_type}
+        onChange={(drop_off_type) => set({ drop_off_type })}
+        error={errors.drop_off_type}
       />
       <ChoiceField
         label="How does the customer get the parcel?"
@@ -467,6 +481,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
           ["Price", price.base_cost_kes ? priceText(Number(price.base_cost_kes) || 0, Number(price.cost_per_kg_kes) || 0) : "…"],
           ["Time", price.est_time || "…"],
           ["Weight", Number(price.max_weight_kg) ? `Up to ${price.max_weight_kg} kg` : "Any"],
+          ["Sender", price.drop_off_type === "shop_pickup" ? "They come for it" : "Takes it to them"],
           ["Customer", price.collection_type === "door_delivery" ? "Delivered to their door" : "Collects it"],
           ["How you know", price.source || "…", true],
         ]}

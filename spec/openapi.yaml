@@ -59,17 +59,18 @@ paths:
         - name: town
           in: query
           required: false
-          description: Filter by town (ADR 0017).
+          description: Filter by town (ADR 0017). Capitals, spaces, hyphens and apostrophes don't matter.
           schema: { type: string }
         - name: county
           in: query
           required: false
-          description: Filter by county (ADR 0017).
+          description: Filter by county (ADR 0017), matched like `town`.
           schema: { type: string }
         - name: limit
           in: query
           required: false
           schema: { type: integer, default: 100, minimum: 1, maximum: 500 }
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: A list of zones.
@@ -103,12 +104,15 @@ paths:
         - name: q
           in: query
           required: true
-          description: Free-text query, e.g. "cbd", "nyeri", "rng".
+          description: |
+            Free text, e.g. "cbd", "nyeri", "rng". Capitals, spaces, hyphens and apostrophes
+            don't matter, so "muranga" finds Murang'a.
           schema: { type: string, minLength: 1 }
         - name: limit
           in: query
           required: false
           schema: { type: integer, default: 100, minimum: 1, maximum: 500 }
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: Matching zones, best match first.
@@ -159,8 +163,8 @@ paths:
       description: |
         Lists who delivers from a place to a town, by what type of transport, where the
         customer collects, and a starting price. It takes no weight, and its price can't
-        be booked. When the customer has picked a collection point, use its `zone_id` as
-        the `destination_zone_id` in `POST /v1/quotes` to get the real price (ADR 0017).
+        be booked. For the real prices, send the same town to `POST /v1/quotes` with the
+        parcel's weight (ADR 0017, ADR 0035).
       operationId: listOptions
       parameters:
         - name: origin_zone_id
@@ -173,7 +177,7 @@ paths:
         - name: destination_town
           in: query
           required: true
-          description: The customer's town.
+          description: The customer's town. Capitals, spaces, hyphens and apostrophes don't matter.
           schema: { type: string }
         - name: mode
           in: query
@@ -246,8 +250,16 @@ paths:
       tags: [Quotes]
       summary: Get delivery options and prices between two zones
       description: |
-        Returns every option for a route and weight, cheapest first. The list is empty if
-        no provider has a price for it. Each quote can be booked for 24 hours.
+        Returns every option into the customer's town, cheapest first, whichever place in the
+        town the parcel is collected from (ADR 0035). Send `destination_zone_id` if you know
+        the customer's place, or `destination_town` if you only know the town.
+
+        - A provider that collects at the exact place sent offers only that place. Any other
+          provider offers its own places in the town.
+        - Door delivery is offered only to the exact place sent, never for a whole town.
+        - Providers that refuse the `package_type` are left out (ADR 0037).
+
+        The list is empty if no provider has a price. Each quote can be booked for 24 hours.
       operationId: createQuote
       requestBody:
         required: true
@@ -256,7 +268,7 @@ paths:
             schema: { $ref: '#/components/schemas/QuoteRequest' }
             example:
               origin_zone_id: ZONE_NBI_CBD_01
-              destination_zone_id: ZONE_NAKURU_CBD_01
+              destination_town: Nakuru
               package_weight_kg: 2.5
       responses:
         '200':
@@ -267,19 +279,23 @@ paths:
                 type: object
                 properties:
                   origin_zone_id: { type: string }
-                  destination_zone_id: { type: string }
+                  destination_zone_id:
+                    type: string
+                    description: The place you sent. Absent if you sent only a town.
+                  destination_town: { type: string }
                   quotes:
                     type: array
                     items: { $ref: '#/components/schemas/Quote' }
               example:
                 origin_zone_id: ZONE_NBI_CBD_01
-                destination_zone_id: ZONE_NAKURU_CBD_01
+                destination_town: Nakuru
                 quotes:
                   - quote_id: qt_b1a56ce02d7345f398ee2c04
                     provider_type: national_courier
                     provider_name: Posta Kenya (EMS)
                     estimated_cost_kes: 320
                     estimated_time: within 24 hours
+                    drop_off_type: office_drop_off
                     drop_off_point:
                       zone_id: ZONE_NAIROBI_CBD_01
                       name: Nairobi GPO (Post Office)
@@ -289,10 +305,14 @@ paths:
                       zone_id: ZONE_NAKURU_CBD_01
                       name: Nakuru Post Office
                       town: Nakuru
+                    collection_points:
+                      - zone_id: ZONE_NAKURU_CBD_01
+                        name: Nakuru Post Office
+                        town: Nakuru
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
-          description: One or both zone IDs are unknown.
+          description: A zone ID or the town is unknown.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -327,6 +347,13 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           description: The quote_id is unknown, expired, or already booked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: |
+            The provider's own system did not take the booking (`provider_unavailable`).
+            Nothing was booked, so you can try the same quote again.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -966,6 +993,13 @@ components:
         (checkout-delivery direction).
       enum: [office_pickup, door_delivery]
 
+    DropOffType:
+      type: string
+      description: |
+        How the provider gets the parcel from the shop: the shop takes it to the
+        provider's office or stage, or the provider fetches it (ADR 0036).
+      enum: [office_drop_off, shop_pickup]
+
     TrackingStatus:
       type: string
       description: The universal delivery statuses, including booking lifecycle states.
@@ -1032,9 +1066,17 @@ components:
         origin_zone_id:
           type: string
           description: |
-            Any place in the shop's town. Prices that start anywhere in that town are
-            included (ADR 0031).
-        destination_zone_id: { type: string }
+            The shop's place. Prices that start at any office or stage in the same town are
+            included (ADR 0031). Prices where the provider fetches the parcel count only from
+            this exact place (ADR 0036).
+        destination_zone_id:
+          type: string
+          description: The customer's place. Send this or `destination_town`, not both.
+        destination_town:
+          type: string
+          description: |
+            The customer's town, if you don't know the place. Capitals, spaces, hyphens and
+            apostrophes don't matter.
         package_weight_kg:
           type: number
           format: double
@@ -1042,8 +1084,11 @@ components:
           description: Package weight in kilograms.
         package_type:
           type: string
-          description: Optional package category for filtering or ranking logic. It is accepted but not used yet.
-      required: [origin_zone_id, destination_zone_id, package_weight_kg]
+          maxLength: 60
+          description: |
+            What is in the parcel, e.g. `electronics`, `liquids`, `perishables`, `fragile` or
+            `documents`. Providers known to refuse it are left out (ADR 0037).
+      required: [origin_zone_id, package_weight_kg]
 
     Quote:
       type: object
@@ -1079,11 +1124,25 @@ components:
             (checkout-delivery direction).
         collection_point:
           $ref: '#/components/schemas/CollectionPoint'
+        collection_points:
+          type: array
+          description: |
+            Every place in the town where the customer can collect at this price, for
+            `office_pickup`. Send the `zone_id` they choose as `collection_zone_id` when you
+            book. Without one, it is `collection_point` (ADR 0035).
+          items: { $ref: '#/components/schemas/CollectionPoint' }
+        not_accepted:
+          type: array
+          description: |
+            Package types this provider refuses. Absent when none are known, which doesn't
+            mean it takes everything (ADR 0037).
+          items: { type: string }
+        drop_off_type: { $ref: '#/components/schemas/DropOffType' }
         drop_off_point:
           allOf: [{ $ref: '#/components/schemas/CollectionPoint' }]
           description: |
             Where the shop takes the parcel. It is in the shop's town, but may not be the
-            place sent as `origin_zone_id` (ADR 0032).
+            place sent as `origin_zone_id` (ADR 0032). Absent for `shop_pickup`.
       required: [quote_id, provider_type, provider_name, estimated_cost_kes, estimated_time]
 
     CollectionPoint:
@@ -1506,6 +1565,11 @@ components:
           description: |
             Optional shop-owned provider handoff URL (http or https). The shop controls the
             customer/order details behind this URL (ADR 0025).
+        collection_zone_id:
+          type: string
+          description: |
+            Where the customer will collect: a `zone_id` from the quote's `collection_points`.
+            Leave it out to use the quote's `collection_point` (ADR 0035).
       required: [quote_id, shop_order_ref]
 
     Delivery:
@@ -1573,6 +1637,16 @@ components:
             message: { type: string }
           required: [code, message]
       required: [error]
+
+  parameters:
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: |
+        How many to skip. To read a long list, add `limit` to it until you get fewer than
+        `limit` back.
+      schema: { type: integer, default: 0, minimum: 0 }
 
   responses:
     TooManyLookups:

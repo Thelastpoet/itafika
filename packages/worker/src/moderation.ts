@@ -31,6 +31,8 @@ const SLUG_ID_RE = /^[a-z][a-z0-9_]*$/;
 const ZONE_ID_RE = /^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2,6}$/;
 const ZONE_TYPES = new Set<unknown>(["cbd_hub", "stage", "residential_area"]);
 const COLLECTION_TYPES = new Set<unknown>(["office_pickup", "door_delivery"]);
+const DROP_OFF_TYPES = new Set<unknown>(["office_drop_off", "shop_pickup"]);
+const PACKAGE_TYPES_RE = /^[a-z][a-z0-9_]*(;[a-z][a-z0-9_]*)*$/;
 
 /**
  * New rows must follow the id format. Updates only name a row that already exists, and
@@ -65,6 +67,7 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       if (!isWholeKes(p.base_cost_kes) || !isWholeKes(p.cost_per_kg_kes)) return null;
       if (max_weight_kg !== null && !isNumberBetween(max_weight_kg, Number.MIN_VALUE, Number.MAX_VALUE)) return null;
       if (!COLLECTION_TYPES.has(p.collection_type)) return null;
+      if (p.drop_off_type !== undefined && !DROP_OFF_TYPES.has(p.drop_off_type)) return null;
       return {
         provider_id,
         origin_zone_id,
@@ -74,6 +77,8 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
         est_time,
         max_weight_kg,
         collection_type: p.collection_type as string,
+        // Left out of an update, it stays as it is.
+        ...(p.drop_off_type !== undefined && { drop_off_type: p.drop_off_type as string }),
         source,
       };
     },
@@ -102,14 +107,19 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
   },
   providers: {
     keyColumns: ["id"],
-    parse(p, operation) {
+    parse(p, operation): ReferenceRow | null {
       const id = parseId(p.id, SLUG_ID_RE, operation);
       const name = parseText(p.name);
       const type = parseText(p.type);
       const reliability_score = p.reliability_score ?? null;
       if (id === null || name === null || type === null) return null;
       if (reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
-      return { id, name, type, reliability_score };
+      const row = { id, name, type, reliability_score };
+      // Left out of an update, it stays as it is.
+      if (p.not_accepted === undefined) return row;
+      const not_accepted = p.not_accepted === null ? null : parseText(p.not_accepted, SOURCE_MAX_LENGTH);
+      if (p.not_accepted !== null && (not_accepted === null || !PACKAGE_TYPES_RE.test(not_accepted))) return null;
+      return { ...row, not_accepted };
     },
     references: (row) => [{ table: "modes", id: String(row.type) }],
   },

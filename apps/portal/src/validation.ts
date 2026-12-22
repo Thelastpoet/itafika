@@ -11,6 +11,7 @@ export interface RateFormValues {
   cost_per_kg_kes: string;
   est_time: string;
   max_weight_kg: string;
+  drop_off_type: string;
   collection_type: string;
   source: string;
 }
@@ -130,6 +131,10 @@ export function validateRateForm(values: RateFormValues): FieldErrors<keyof Rate
   if (nonEmpty(values.max_weight_kg) && values.max_weight_kg !== NO_LIMIT) {
     const maxWeight = parseFloatValue(values.max_weight_kg);
     if (maxWeight === null || maxWeight <= 0) errors.max_weight_kg = "Enter a number above 0, or leave it blank.";
+  }
+
+  if (values.drop_off_type !== "office_drop_off" && values.drop_off_type !== "shop_pickup") {
+    errors.drop_off_type = "Choose how they get the parcel.";
   }
 
   if (values.collection_type !== "office_pickup" && values.collection_type !== "door_delivery") {

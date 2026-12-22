@@ -35,10 +35,14 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0028](0028-no-public-accounts.md) | The site has no public accounts | Accepted |
 | [0029](0029-review-behind-cloudflare-access.md) | Cloudflare Access protects the review page | Accepted |
 | [0030](0030-code-is-open-data-is-not.md) | The code is open source; the data is not | Accepted |
-| [0031](0031-prices-start-from-a-town.md) | A price counts for the whole town it starts in | Accepted |
+| [0031](0031-prices-start-from-a-town.md) | A price counts for the whole town it starts in | Partly replaced by 0035 and 0036 |
 | [0032](0032-quotes-name-the-drop-off-place.md) | A quote says where to take the parcel | Accepted |
 | [0033](0033-tracking-updates-need-a-key.md) | Tracking updates need a key from the booking | Accepted |
 | [0034](0034-a-price-for-each-weight.md) | A route can have a price for each weight | Accepted |
+| [0035](0035-one-call-for-the-whole-town.md) | One call returns every option in the customer's town | Accepted |
+| [0036](0036-who-brings-the-parcel.md) | A price says who brings the parcel to the transporter | Accepted |
+| [0037](0037-what-a-transporter-refuses.md) | A transporter can list what it refuses to carry | Accepted |
+| [0038](0038-live-adapters-are-registered-in-code.md) | Transporters with their own system are listed in one file | Accepted |
 
 There is no 0005.
 

@@ -16,12 +16,20 @@ The website forwards the contribution pages to the Worker, so visitors stay on o
 
 ## Getting a price
 
-1. The shop sends two place IDs and a weight to `POST /v1/quotes`.
-2. The Worker reads the prices for that route.
-3. Each transporter's adapter works out its price, or returns nothing if it doesn't serve the
-   route or the parcel is too heavy.
+1. The shop sends its place, the customer's town or place, and a weight to `POST /v1/quotes`.
+2. The Worker reads the prices between the two towns.
+3. Each transporter's adapter works out its prices, or returns nothing if it doesn't serve the
+   route or the parcel is too heavy. One that takes more than 5 seconds is left out.
 4. The options come back with the cheapest first. Each one is saved for 24 hours so that it can
    be booked.
+
+A price from an office or stage counts for every shop in that town, because the shop takes the
+parcel there. A rider who comes to the shop is priced only from the exact place. In the same way,
+the customer can collect anywhere in their town, but door delivery is only to the exact place sent.
+
+Prices come from the database unless the transporter has its own system. To connect one, write its
+adapter and add it to `packages/worker/src/providers.ts`
+([adapter contract](../spec/adapter-contract.md)).
 
 A route can have a price for each weight, such as up to 7 kg and up to 10 kg. The parcel gets the
 lowest limit that takes it.
@@ -40,7 +48,9 @@ What happens next depends on the transporter:
 
 - **It uses the [provider API](provider-api.md).** The booking waits for its answer. After 24
   hours without one, the booking is cancelled.
-- **It doesn't.** Nobody is contacted. The shop asks the transporter itself, then records the
+- **It has its own adapter.** The booking goes to its system. If the system doesn't take it, nothing
+  is booked and the shop can try again.
+- **Neither.** Nobody is contacted. The shop asks the transporter itself, then records the
   answer. The booking stays `booking_requested` until then.
 
 ## Tracking

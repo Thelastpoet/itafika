@@ -9,8 +9,10 @@ const dataDir = process.env.ITAFIKA_DATA_DIR || join(here, "../../../spec/data")
 
 const zoneTypes = new Set(["cbd_hub", "stage", "residential_area"]);
 const collectionTypes = new Set(["office_pickup", "door_delivery"]);
-// Same format the API requires for new zones, plus the original ZONE_<TOWN>_MAIN ids.
-const zoneIdRe = /^ZONE_[A-Z0-9]+_(?:MAIN|(?:CBD|STG|RES)_\d{2,6})$/;
+const dropOffTypes = new Set(["", "office_drop_off", "shop_pickup"]);
+// Your own lists can use your own ids. The website still asks for ZONE_<TOWN>_<KIND>_<number>.
+const zoneIdRe = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+const packageTypesRe = /^[a-z][a-z0-9_]*(;[a-z][a-z0-9_]*)*$/;
 const modeIdRe = /^[a-z][a-z0-9_]*$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -114,6 +116,9 @@ for (const [index, row] of providers.entries()) {
   if (row.type && !modeIds.has(row.type)) errors.push(`${context}: unknown mode "${row.type}" (add it to modes.csv)`);
   // Optional per ADR 0021: an asserted value, omitted rather than guessed.
   parseNumber(row.reliability_score, `${context} reliability_score`, errors, { min: 0, max: 1, allowBlank: true });
+  if (row.not_accepted && !packageTypesRe.test(row.not_accepted)) {
+    errors.push(`${context}: invalid not_accepted "${row.not_accepted}" (use types like electronics;liquids)`);
+  }
 }
 
 const rateKeys = new Set();
@@ -131,6 +136,8 @@ for (const [index, row] of rates.entries()) {
   if (row.collection_type && !collectionTypes.has(row.collection_type)) {
     errors.push(`${context}: invalid collection_type "${row.collection_type}"`);
   }
+
+  if (!dropOffTypes.has(row.drop_off_type ?? "")) errors.push(`${context}: invalid drop_off_type "${row.drop_off_type}"`);
 
   if (row.provider_id && !providerIds.has(row.provider_id)) errors.push(`${context}: unknown provider_id "${row.provider_id}"`);
   if (row.origin_zone_id && !zoneIds.has(row.origin_zone_id)) errors.push(`${context}: unknown origin_zone_id "${row.origin_zone_id}"`);

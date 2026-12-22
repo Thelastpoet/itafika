@@ -48,7 +48,7 @@ export async function getProviderBooking(
          d.shop_handoff_url AS shop_handoff_url,
          q.provider_name AS provider_name,
          q.origin_zone_id AS origin_zone_id,
-         q.destination_zone_id AS destination_zone_id,
+         coalesce(q.collection_point_zone_id, q.destination_zone_id) AS destination_zone_id,
          q.estimated_cost_kes AS estimated_cost_kes,
          q.estimated_time AS estimated_time
        FROM provider_booking_tasks t

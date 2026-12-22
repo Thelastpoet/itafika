@@ -1,4 +1,5 @@
 export * from "./types.js";
+export { IGNORED_IN_NAMES, nameKey, packageTypeId } from "./names.js";
 export { estimateCostKes, isLighterBand, rateAppliesToWeight } from "./quote.js";
 export {
   PHYSICAL_TRACKING_STATUSES,

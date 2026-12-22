@@ -59,12 +59,15 @@ describe("StaticRateAdapter", () => {
         destination_zone_id: "ZONE_ELD_MAIN",
         package_weight_kg: 2.5,
       }),
-    ).resolves.toEqual({
-      estimated_cost_kes: 560,
-      estimated_time: "5 hours",
-      reliability_score: 0.98,
-      collection_type: "door_delivery",
-    });
+    ).resolves.toEqual([
+      {
+        estimated_cost_kes: 560,
+        estimated_time: "5 hours",
+        reliability_score: 0.98,
+        collection_type: "door_delivery",
+        drop_off_type: "office_drop_off",
+      },
+    ]);
   });
 
   it("chooses the cheapest applicable rate for the provider", async () => {
@@ -74,13 +77,17 @@ describe("StaticRateAdapter", () => {
         destination_zone_id: "ZONE_NKR_MAIN",
         package_weight_kg: 2,
       }),
-    ).resolves.toEqual({
-      estimated_cost_kes: 400,
-      estimated_time: "3 hours",
-      reliability_score: 0.98,
-      collection_type: "office_pickup",
-      collection_point: { zone_id: "ZONE_NKR_MAIN", name: "Nakuru Main Stage", town: "Nakuru" },
-    });
+    ).resolves.toEqual([
+      {
+        estimated_cost_kes: 400,
+        estimated_time: "3 hours",
+        reliability_score: 0.98,
+        collection_type: "office_pickup",
+        collection_point: { zone_id: "ZONE_NKR_MAIN", name: "Nakuru Main Stage", town: "Nakuru" },
+        collection_points: [{ zone_id: "ZONE_NKR_MAIN", name: "Nakuru Main Stage", town: "Nakuru" }],
+        drop_off_type: "office_drop_off",
+      },
+    ]);
   });
 
   it("returns null for an unserved route", async () => {
@@ -112,7 +119,7 @@ describe("StaticRateAdapter", () => {
     });
     const banded = new StaticRateAdapter({ provider, zones, rates: [band(undefined, 0, 29), band(7, 350), band(25, 650), band(10, 400)] });
     const price = async (package_weight_kg: number) =>
-      (await banded.quote({ origin_zone_id: "ZONE_NBI_CBD_01", destination_zone_id: "ZONE_NKR_MAIN", package_weight_kg }))?.estimated_cost_kes;
+      (await banded.quote({ origin_zone_id: "ZONE_NBI_CBD_01", destination_zone_id: "ZONE_NKR_MAIN", package_weight_kg }))?.[0]?.estimated_cost_kes;
     expect(await Promise.all([1, 7, 7.5, 10, 10.1, 25, 26, 40].map(price))).toEqual([350, 350, 400, 400, 650, 650, 750, 1160]);
 
     const [nakuru] = await banded.coverage({ origin_zone_id: "ZONE_NBI_CBD_01", destination_town: "Nakuru" });
@@ -161,10 +168,8 @@ describe("StaticRateAdapter", () => {
         destination_zone_id: "ZONE_ELD_MAIN",
         package_weight_kg: 2.5,
       }),
-    ).resolves.toEqual({
-      estimated_cost_kes: 560,
-      estimated_time: "5 hours",
-      collection_type: "door_delivery",
-    });
+    ).resolves.toEqual([
+      { estimated_cost_kes: 560, estimated_time: "5 hours", collection_type: "door_delivery", drop_off_type: "office_drop_off" },
+    ]);
   });
 });

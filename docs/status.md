@@ -11,6 +11,12 @@ most transporters never see the booking.
 - **Prices.** Real prices on about 1,930 routes from Posta, Easy Coach, ENA Coach, ParcelGrid,
   G4S and Mash Poa. You can send from any place in 98 towns, and each quote says which office takes
   the parcel.
+- **One call for a whole town.** Send the customer's town and get every transporter that serves it,
+  with every place where the customer can collect.
+- **Riders who come to the shop.** Their prices count only from the exact place, not the whole town.
+- **What a transporter refuses.** Send what is in the parcel, and transporters known to refuse it
+  are left out. The list has no refusals yet.
+- **Your own data.** The code runs with your own places, transporters and prices, using your own IDs.
 - **Heavier parcels.** Prices go up to 50 kg for Posta and most G4S routes, 20 kg for Mash Poa, 19 kg
   for ENA Coach and 15 kg for ParcelGrid. Easy Coach lists no limit.
 - **Booking and tracking.** Book a quote, get a tracking ID, and record each step. Only
@@ -40,7 +46,8 @@ most transporters never see the booking.
 
 ## Later
 
-- A direct connection to a courier that has its own system
+- A direct connection to a courier that has its own system. The code is ready for one, but none is
+  connected
 - Reliability measured from real deliveries
 
 Other countries, and an app for riders, aren't planned.

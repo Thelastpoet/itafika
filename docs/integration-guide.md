@@ -12,9 +12,9 @@ and follows the parcel. It takes four calls.
   websites to this API.
 - One internet address can look up 120 prices a minute. All your customers share that limit if
   your shop runs on one server.
-- [Check what works today](status.md). Prices cover light parcels only.
+- [Check what works today](status.md).
 
-## 1. Find the customer's place
+## 1. Find your own place
 
 Itafika uses places such as offices and stages instead of street addresses. Search by name:
 
@@ -30,9 +30,17 @@ curl "https://itafika-tuu.pages.dev/v1/zones/search?q=Nakuru"
 }
 ```
 
-Let the customer pick one, and keep its `id`. A town can have several places, and each transporter
-serves its own. For your own starting place, use any place in your town: you get every price that
-starts in that town. To see who serves a customer's town, call `/v1/options`:
+Pick the place nearest your shop and save its `id`. You only do this once. You get every price that
+starts at an office or stage in your town, and riders who come to that exact place.
+
+**For the customer, you only need their town.** Capitals, spaces, hyphens and apostrophes don't
+matter, so `muranga` finds Murang'a. If your checkout knows the customer's exact place, use its `id`
+instead. Then you also get door delivery to that place.
+
+To offer a list of places or towns, read `/v1/zones`. It returns up to 500 at a time. Add
+`offset=500` for the next 500, and stop when you get fewer than you asked for.
+
+To see who serves a town before you know the weight, call `/v1/options`:
 
 ```bash
 curl "https://itafika-tuu.pages.dev/v1/options?origin_zone_id=ZONE_NBI_CBD_01&destination_town=Nakuru"
@@ -42,18 +50,19 @@ It needs no weight. Its prices are only a starting point, so get the real one in
 
 ## 2. Show the options
 
-Send where the parcel starts, where it goes and its weight:
+Send where the parcel starts, the customer's town and the weight. One call returns everyone who
+serves the town:
 
 ```bash
 curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
   -H 'content-type: application/json' \
-  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
+  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_town":"Nakuru","package_weight_kg":2.5}'
 ```
 
 ```json
 {
   "origin_zone_id": "ZONE_NBI_CBD_01",
-  "destination_zone_id": "ZONE_NAKURU_CBD_01",
+  "destination_town": "Nakuru",
   "quotes": [
     {
       "quote_id": "qt_3eb593ca03cd42dcaa570780",
@@ -61,15 +70,23 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "provider_name": "Posta Kenya (EMS)",
       "estimated_cost_kes": 320,
       "estimated_time": "within 24 hours",
+      "drop_off_type": "office_drop_off",
       "drop_off_point": { "zone_id": "ZONE_NAIROBI_CBD_01", "name": "Nairobi GPO (Post Office)", "town": "Nairobi" },
       "collection_type": "office_pickup",
-      "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
+      "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" },
+      "collection_points": [
+        { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
+      ]
     }
   ]
 }
 ```
 
-The cheapest option comes first.
+The cheapest option comes first. A transporter appears more than once if its places in the town have
+different prices.
+
+You can also send `package_type`, such as `electronics`, `liquids`, `perishables`, `fragile` or
+`documents`. Transporters known to refuse it are left out.
 
 | Field | Meaning |
 |---|---|
@@ -78,9 +95,12 @@ The cheapest option comes first.
 | `provider_name` | The transporter's name. |
 | `estimated_cost_kes` | The price in shillings, with the weight rounded up to a whole kilogram. |
 | `estimated_time` | How long it takes, as text to show the customer. |
-| `drop_off_point` | Where you take the parcel. It is in your town, but may not be the place you sent. |
+| `drop_off_type` | `office_drop_off` if you take the parcel to the transporter, or `shop_pickup` if they come for it. |
+| `drop_off_point` | Where you take the parcel. It is in your town, but may not be the place you sent. Missing for `shop_pickup`. |
 | `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
-| `collection_point` | Where the customer collects it. |
+| `collection_point` | Where the customer collects it, unless they choose another place. |
+| `collection_points` | Every place in the town where they can collect at this price. |
+| `not_accepted` | What this transporter refuses to carry. If it is missing, we don't know of anything. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
 
 An empty `quotes` list means no transporter has a price for that route and weight. Tell the
@@ -117,6 +137,9 @@ Save both of these with the order:
 - `tracking_id` shows where the parcel is. You can give it to the customer.
 - `update_key` lets you change the delivery's status. Keep it on your server. It is shown only
   once, and we can't recover it.
+
+If the customer chose one of several `collection_points`, send its `zone_id` as
+`collection_zone_id`.
 
 A quote can be booked once. Don't send customers' names, phone numbers or addresses. If the
 transporter needs them, put them on a page you control and send its link as `shop_handoff_url`,
@@ -182,10 +205,11 @@ Errors look like this:
 |---|---|---|
 | `400` | `invalid_request` | Fix the request. The message says what is wrong. |
 | `401` | `unauthorized` | Send the `update_key` you got when you booked this delivery. |
-| `404` | `not_found` | The place or tracking ID is unknown, or the quote is unknown, expired or already booked. Get a new quote. |
+| `404` | `not_found` | The place, town or tracking ID is unknown, or the quote is unknown, expired or already booked. Get a new quote. |
 | `409` | `invalid_task_state` | The transporter hasn't answered the booking yet. |
 | `409` | `invalid_status_transition` | That status can't follow the current one. |
 | `429` | `rate_limited` | Too many lookups. Wait a minute. |
+| `502` | `provider_unavailable` | The transporter's own system didn't take the booking. Nothing was booked. Try the same quote again. |
 
 ## Using the data
 

@@ -1,5 +1,21 @@
-import type { CoverageQuery, LogisticsProviderInterface } from "./types.js";
+import type { CoverageQuery, LogisticsProviderInterface, ProviderQuote } from "./types.js";
+import { packageTypeId } from "@itafika/core";
 import type { CollectionPoint, CollectionType, ProviderType, QuoteOption, QuoteRequest } from "@itafika/core";
+
+/** A shop's checkout is waiting, so a slow provider is left out instead of holding up the rest. */
+export const ANSWER_TIMEOUT_MS = 5000;
+
+async function withTimeout<T>(answer: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([answer, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * A quote option enriched with the id of the provider whose adapter produced it.
@@ -9,13 +25,14 @@ import type { CollectionPoint, CollectionType, ProviderType, QuoteOption, QuoteR
 export type AggregatedQuote = QuoteOption & { provider_id: string };
 
 /**
- * Asks every provider at the same time. One provider failing must not hide the others,
- * so its error is logged and it contributes nothing.
+ * Asks every provider at the same time. One provider failing or not answering must not hide
+ * the others, so its error is logged and it contributes nothing.
  */
 async function askEach<T>(
   providers: readonly LogisticsProviderInterface[],
   question: string,
   ask: (provider: LogisticsProviderInterface) => Promise<T[]>,
+  timeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<T[]> {
   const ids = new Set<string>();
   for (const { info } of providers) {
@@ -26,7 +43,7 @@ async function askEach<T>(
   const answers = await Promise.all(
     providers.map(async (provider) => {
       try {
-        return await ask(provider);
+        return await withTimeout(ask(provider), timeoutMs);
       } catch (error) {
         console.error(`${question} failed for provider ${provider.info.id}`, error);
         return [];
@@ -36,28 +53,45 @@ async function askEach<T>(
   return answers.flat();
 }
 
+function toOption({ info }: LogisticsProviderInterface, quote: ProviderQuote): AggregatedQuote {
+  const option: AggregatedQuote = {
+    provider_id: info.id,
+    provider_type: info.type,
+    provider_name: info.name,
+    estimated_cost_kes: quote.estimated_cost_kes,
+    estimated_time: quote.estimated_time,
+    collection_type: quote.collection_type,
+  };
+  const reliability = quote.reliability_score ?? info.reliability_score;
+  if (reliability !== undefined) option.reliability_score = reliability;
+  if (info.not_accepted?.length) option.not_accepted = [...info.not_accepted];
+  if (quote.drop_off_type !== undefined) option.drop_off_type = quote.drop_off_type;
+  if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;
+  if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
+  if (quote.collection_points !== undefined) option.collection_points = quote.collection_points;
+  return option;
+}
+
 export async function aggregateQuotes(
   providers: readonly LogisticsProviderInterface[],
   request: QuoteRequest,
+  timeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<AggregatedQuote[]> {
-  const options = await askEach(providers, "quote", async (provider) => {
-    const quote = await provider.quote(request);
-    if (quote === null) return [];
+  const packageType = request.package_type === undefined ? undefined : packageTypeId(request.package_type);
+  const willing = providers.filter(({ info }) => packageType === undefined || !info.not_accepted?.includes(packageType));
 
-    const option: AggregatedQuote = {
-      provider_id: provider.info.id,
-      provider_type: provider.info.type,
-      provider_name: provider.info.name,
-      estimated_cost_kes: quote.estimated_cost_kes,
-      estimated_time: quote.estimated_time,
-      collection_type: quote.collection_type,
-    };
-    const reliability = quote.reliability_score ?? provider.info.reliability_score;
-    if (reliability !== undefined) option.reliability_score = reliability;
-    if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;
-    if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
-    return [option];
-  });
+  const options = await askEach(
+    willing,
+    "quote",
+    async (provider) => {
+      const quotes = [(await provider.quote(request)) ?? []].flat();
+      return quotes
+        // A town alone doesn't say whose door, or where to collect, so the quote must (ADR 0035).
+        .filter((quote) => request.destination_zone_id !== undefined || (quote.collection_type === "office_pickup" && quote.collection_point))
+        .map((quote) => toOption(provider, quote));
+    },
+    timeoutMs,
+  );
 
   options.sort(
     (a, b) =>

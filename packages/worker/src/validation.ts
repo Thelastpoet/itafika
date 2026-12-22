@@ -10,6 +10,12 @@ export function clampLimit(raw: string | null): number {
   return Math.min(500, Math.max(1, Math.trunc(n)));
 }
 
+/** How many rows to skip. Anything that isn't a whole number from 0 means none. */
+export function parseOffset(raw: string | null): number {
+  const n = Number(raw ?? 0);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
 /** Trims text. Returns null if it is not a string, is blank, or is too long. */
 export function parseText(value: unknown, maxLength = 200): string | null {
   if (typeof value !== "string") return null;

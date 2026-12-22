@@ -1,7 +1,8 @@
 import type { DeliveryOption, ProviderType } from "@itafika/core";
-import { StaticRateAdapter, aggregateCoverage } from "@itafika/adapters";
+import { aggregateCoverage } from "@itafika/adapters";
 
-import { loadCoverageData } from "./db.js";
+import { findRoute, loadRoute } from "./db.js";
+import { adapterFor, LIVE_ADAPTERS } from "./providers.js";
 
 export interface OptionsResult {
   origin_zone_id: string;
@@ -16,20 +17,25 @@ export interface OptionsResult {
  * town or a route nobody serves; `provider_id` is never exposed.
  */
 export async function listOptions(
-  db: D1Database,
+  env: Env,
   originZoneId: string,
   destinationTown: string,
   mode?: ProviderType,
+  registry = LIVE_ADAPTERS,
 ): Promise<OptionsResult> {
-  const { zones, rates, providers } = await loadCoverageData(db, originZoneId, destinationTown);
+  const db = env.itafika;
+  const { destinationTown: town } = await findRoute(db, { origin_zone_id: originZoneId, destination_town: destinationTown });
+  if (town === null) return { origin_zone_id: originZoneId, destination_town: destinationTown, options: [] };
+
+  const { zones, rates, providers } = await loadRoute(db, originZoneId, town);
 
   const adapters = providers
     .filter((provider) => mode === undefined || provider.type === mode)
-    .map((provider) => new StaticRateAdapter({ provider, rates, zones }));
+    .map((provider) => adapterFor({ provider, rates, zones, env }, registry));
 
   const aggregated = await aggregateCoverage(adapters, {
     origin_zone_id: originZoneId,
-    destination_town: destinationTown,
+    destination_town: town,
   });
 
   const options: DeliveryOption[] = aggregated.map((entry) => {
@@ -44,5 +50,5 @@ export async function listOptions(
     return option;
   });
 
-  return { origin_zone_id: originZoneId, destination_town: destinationTown, options };
+  return { origin_zone_id: originZoneId, destination_town: town, options };
 }
