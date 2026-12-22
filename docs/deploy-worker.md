@@ -98,6 +98,11 @@ on the Worker's own address, and Cloudflare Access signs them in (ADR 0029).
 
 Until both are set, `/review` answers `401` to everyone.
 
+People use the contribution pages on the public website, which forwards them to the Worker.
+`PUBLIC_SITE_URL` in `packages/worker/wrangler.jsonc` is that website: the Worker sends anyone
+who opens `/` or `/contribute` at its own address there. Set it to your own site, or to an empty
+string to show the pages at the Worker's address.
+
 A provider that has its own system can answer bookings through the `/v1/provider/*` API with
 a token. There are no pages for it (ADR 0028). This creates a token, shows it once, and stores only its
 hash. Leave out `--remote` to add it to your local database instead:

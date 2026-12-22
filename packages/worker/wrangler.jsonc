@@ -19,6 +19,11 @@
 			"ACCESS_AUD"
 		]
 	},
+	"vars": {
+		// The public website. It shows the contribution pages, so the Worker's own address sends
+		// people there. Leave it empty to show the pages at the Worker's address.
+		"PUBLIC_SITE_URL": "https://itafika-tuu.pages.dev"
+	},
 	"triggers": {
 		"crons": [
 			"10 2 * * *"
@@ -31,7 +36,10 @@
 		"run_worker_first": [
 			"/v1/*",
 			"/review",
-			"/review/*"
+			"/review/*",
+			"/",
+			"/contribute",
+			"/contribute/*"
 		]
 	},
 	// Public submissions need no sign-in. Many phones share one address on Kenyan mobile
