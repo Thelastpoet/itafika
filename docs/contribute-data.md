@@ -5,10 +5,18 @@ providers, routes, rates, and freshness.
 
 Today, the CSV files in `spec/data/` are the seed and public snapshot format. ADR 0023
 makes D1 the operational source of truth for reference data, with moderated online
-updates as Phase 2 is built.
+updates in the Phase 2 portal.
 
 You don't need to be a developer to help. If you know a stage, a route, a provider, or
 a price that needs to be added or fixed, you can contribute.
+
+## Use the portal
+
+Open the same-origin portal at `/contribute` to submit rates, zones, providers, and
+modes without touching GitHub. Moderators review submissions at `/staff/moderate`.
+
+The live reference export is available at `/v1/export`, and the latest cron snapshot is
+available at `/v1/export/latest`.
 
 ## What you can help with
 
@@ -23,10 +31,11 @@ a price that needs to be added or fixed, you can contribute.
 
 Our data is kept in the `spec/data/` folder in these files:
 
-- `zones.csv` — List of towns and stages.
-- `providers.csv` — List of providers.
-- `rates.csv` — List of prices between locations.
-- `freshness.csv` — When each town's data was last checked.
+- `zones.csv`: list of towns and stages.
+- `providers.csv`: list of providers.
+- `modes.csv`: list of transport modes.
+- `rates.csv`: list of prices between locations.
+- `freshness.csv`: when each town's data was last checked.
 
 ## Example: How to add a rate
 
@@ -35,8 +44,8 @@ Let's say you want to add the price for Mololine from Nairobi to Nyeri.
 You would add a new line to `spec/data/rates.csv`:
 
 ```csv
-provider_id,origin_zone_id,destination_zone_id,base_cost_kes,cost_per_kg_kes,est_time,max_weight_kg,source
-mololine,ZONE_NBI_CBD_01,ZONE_NYR_MAIN,350,0,3 hours,20,sacco-desk-call
+provider_id,origin_zone_id,destination_zone_id,base_cost_kes,cost_per_kg_kes,est_time,max_weight_kg,collection_type,source
+mololine,ZONE_NBI_CBD_01,ZONE_NYERI_CBD_01,350,0,3 hours,20,office_pickup,sacco-desk-call
 ```
 
 What each value means:
@@ -48,6 +57,7 @@ What each value means:
 - `cost_per_kg_kes`: Any extra cost for each kg.
 - `est_time`: How long it usually takes.
 - `max_weight_kg`: The maximum weight they can carry.
+- `collection_type`: `office_pickup` if the customer collects the parcel, or `door_delivery`.
 - `source`: How you know this price (e.g., you called them or saw it at the stage).
 
 ## Where the data comes from (Source)

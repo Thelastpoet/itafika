@@ -1,4 +1,4 @@
-# Open Dataset — Schema & Rules
+# Open Dataset: Schema & Rules
 
 These files define the seed and public snapshot schema for Itafika reference data:
 zones, providers, modes, routes, rates, and freshness. They describe the data used by
@@ -9,17 +9,17 @@ ADR 0023 makes D1 the operational source of truth for reference data. The CSV fo
 remains the portable seed/export shape so the dataset stays inspectable, forkable, and
 auditable.
 
-The data is organized into four files: **zones**, **providers**, **rates**, and **modes**.
+The data is organized into five files: **zones**, **providers**, **modes**, **rates**, and **freshness**.
 
 ---
 
-## `zones.csv` — locations
+## `zones.csv`: locations
 
 Every place where a package can be picked up or dropped off.
 
 | Column | Type | Notes |
 |--------|------|-------|
-| `id` | string | A unique ID. Format: `ZONE_<TOWN>_<KIND>_<NN>`, e.g. `ZONE_NBI_CBD_01`. Once assigned, it is never changed. |
+| `id` | string | A unique ID. Format: `ZONE_<TOWN>_<KIND>_<number>`, e.g. `ZONE_NAKURU_CBD_01`. Once assigned, it is never changed. |
 | `name` | string | Name of the place, e.g. `RNG Plaza`, `Nyeri Main Stage`. |
 | `type` | enum | `cbd_hub`, `stage`, or `residential_area`. |
 | `town` | string | Town or city, e.g. `Nairobi`, `Nyeri`. |
@@ -27,22 +27,22 @@ Every place where a package can be picked up or dropped off.
 | `lat` | number | Latitude (optional for stages). |
 | `lng` | number | Longitude (optional for stages). |
 
-**ID rules:** use short town codes — `NBI` (Nairobi), `NKR` (Nakuru), `NYR` (Nyeri), `ELD` (Eldoret), `MSA` (Mombasa), `KSM` (Kisumu). For KIND, use `CBD`, `STG` (stage), or `RES` (residential).
+**ID rules:** for TOWN, use the town's name in capitals without spaces, e.g. `NAKURU` or `ATHIRIVER`. For KIND, use `CBD`, `STG` (stage), or `RES` (residential). The number has 2 to 6 digits; places added through the website get a random 6-digit one, so two people never pick the same ID. The first zones used short codes (`ZONE_NBI_CBD_01`) or `ZONE_<TOWN>_MAIN`; those that remain keep their IDs.
 
 ---
 
-## `providers.csv` — providers
+## `providers.csv`: providers
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | string | Unique ID, e.g. `mololine`, `g4s`. |
 | `name` | string | Name shown to customers, e.g. `Mololine Sacco`. |
 | `type` | string | Transport mode ID (from `modes.csv`), e.g. `matatu_sacco`. |
-| `reliability_score` | number | **Optional.** 0–1 score. This is asserted, not measured — leave it blank rather than guess (ADR 0021). |
+| `reliability_score` | number | **Optional.** A 0 to 1 score. This is asserted, not measured, so leave it blank rather than guess (ADR 0021). |
 
 ---
 
-## `modes.csv` — transport modes
+## `modes.csv`: transport modes
 
 The different ways parcels can be moved (e.g. by boda, matatu, or bus). This list is
 managed as reference data, not hardcoded in application logic.
@@ -58,7 +58,7 @@ The default modes are `boda_rider`, `matatu_sacco`, `bus`, `national_courier`, `
 
 ---
 
-## `rates.csv` — the price list
+## `rates.csv`: the price list
 
 One row for every route a provider serves. This is the most important part of the dataset.
 
@@ -74,7 +74,16 @@ One row for every route a provider serves. This is the most important part of th
 | `collection_type` | enum | `office_pickup` or `door_delivery`. |
 | `source` | string | **Where you got this price.** e.g. `called-sacco-desk`, `field-trip-2024`. |
 
-**How prices are calculated:** `Total Cost = base_cost + (weight * cost_per_kg)`. Results are rounded to the nearest 10 KES.
+**How prices are calculated:** `Total Cost = base_cost + (weight rounded up to a whole kg * cost_per_kg)`, rounded to the nearest 10 KES.
+
+---
+
+## `freshness.csv`: when each town was last checked
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `town` | string | A town from `zones.csv`. One row for each town. |
+| `last_updated` | date | `YYYY-MM-DD`. In D1, approving a zone or a rate into the town updates it. |
 
 ---
 

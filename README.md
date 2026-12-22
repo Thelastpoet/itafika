@@ -2,11 +2,11 @@
 
 **A delivery orchestration API/control plane for ecommerce checkout in Kenya.**
 
-*"Itafika"* — Swahili, *it will arrive.*
+*"Itafika"* is Swahili for *it will arrive.*
 
-Itafika gives online shops one API for delivery options, provider handoff, and tracking state. Locations, transport modes, providers, and rates are already built in — so shop developers can focus on checkout while Itafika coordinates the delivery layer.
+Itafika gives online shops one API for delivery options, provider handoff, and tracking state. Locations, transport modes, providers, and rates are already built in, so shops can focus on checkout while Itafika coordinates the delivery layer.
 
-At checkout, a customer picks a location and sees real ways to get their goods — a boda rider, a matatu or bus parcel service, or a national courier. Each option shows a price and an estimated time. The shop keeps its customer and order data, and Itafika returns the delivery facts the checkout needs.
+At checkout, a customer picks a location and sees real ways to get their goods: a boda rider, a matatu or bus parcel service, or a courier. Each option shows a price and an estimated time. The shop keeps its customer and order data, and Itafika returns the delivery facts the checkout needs.
 
 > **Delivery should be something you use, not something you have to build yourself.**
 
@@ -16,7 +16,7 @@ At checkout, a customer picks a location and sees real ways to get their goods �
 
 Online shopping in Kenya is growing fast, but delivery is often the hardest part. It's not because there aren't enough ways to move a parcel, but because there are too many and they don't work together. Every shop tries to solve this on their own, which is slow and difficult. Most shops leave out cheap options like matatus and buses because they are too hard to connect to.
 
-Itafika does that coordination work **once, for everyone.** It is the shared delivery orchestration layer for Kenyan ecommerce — like OpenStreetMap for checkout delivery routes, rates, providers, handoff state, and tracking state.
+Itafika does that coordination work **once, for everyone.** It is the shared delivery layer for Kenyan ecommerce, a bit like what OpenStreetMap is for maps: shared routes, rates, providers, handoff state, and tracking state that everyone can build on.
 
 To integrate Itafika into your shop's checkout, start with the [**integration guide**](docs/integration-guide.md).
 
@@ -40,6 +40,7 @@ itafika/
 │   ├── openapi.yaml        · the API design
 │   ├── adapter-contract.md · how to connect a new delivery provider
 │   └── data/               · reference-data seed and public snapshot format
+├── apps/portal/           pages for contributors, moderators and providers
 ├── packages/              the working API code (TypeScript)
 │   ├── core/               · the engine that calculates prices and routes
 │   ├── adapters/           · examples of how to connect to providers
@@ -73,17 +74,21 @@ Phase 1 is simple: the API reads data from the database and gives you delivery q
 
 ---
 
-## The API at a glance (Phase 1)
+## The API at a glance
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
 | `GET`  | `/v1/zones` | List all locations (drop-off / pick-up points) |
 | `GET`  | `/v1/zones/search?q=` | Search for a location by name |
 | `GET`  | `/v1/freshness` | See when the data for each town was last updated |
+| `GET`  | `/v1/modes` | List transport modes |
+| `GET`  | `/v1/options` | See who delivers into a town, before you know the weight |
 | `POST` | `/v1/quotes` | Get delivery options and prices between two locations |
 | `POST` | `/v1/deliveries` | Create delivery orchestration state from a selected quote |
 | `GET`  | `/v1/deliveries/{tracking_id}/track` | See where your parcel is |
 | `POST` | `/v1/deliveries/{tracking_id}/events` | Add a manual update to a delivery |
+| `GET`  | `/v1/export` | Download all the reference data |
+| `POST` | `/v1/submissions` | Suggest a change to the data |
 
 The most important part is `POST /v1/quotes`:
 
@@ -91,7 +96,7 @@ The most important part is `POST /v1/quotes`:
 // you send:
 {
   "origin_zone_id": "ZONE_NBI_CBD_01",
-  "destination_zone_id": "ZONE_NKR_MAIN",
+  "destination_zone_id": "ZONE_NAKURU_CBD_01",
   "package_weight_kg": 2.5
 }
 
@@ -100,17 +105,18 @@ The most important part is `POST /v1/quotes`:
   "quotes": [
     {
       "quote_id": "qt_8f3b4d2a91c4e87ab11d42ef",
-      "provider_type": "matatu_sacco",
-      "provider_name": "Mololine Sacco",
-      "estimated_cost_kes": 400,
-      "estimated_time": "3 hours",
-      "reliability_score": 0.9
+      "provider_type": "national_courier",
+      "provider_name": "Posta Kenya (EMS)",
+      "estimated_cost_kes": 320,
+      "estimated_time": "within 24 hours",
+      "collection_type": "office_pickup",
+      "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
     }
   ]
 }
 ```
 
-You can find all the details in [`spec/openapi.yaml`](spec/openapi.yaml). ADR 0025 defines the Phase 2 booking boundary around `shop_order_ref` and optional `shop_handoff_url`; the current Worker still contains legacy booking-contact compatibility while that migration is pending. To see how to use this in a shop, check the [integration guide](docs/integration-guide.md).
+You can find all the details in [`spec/openapi.yaml`](spec/openapi.yaml). A booking needs only the `quote_id` and your own `shop_order_ref`; customer details stay in your shop (ADR 0025). To see how to use this in a shop, check the [integration guide](docs/integration-guide.md).
 
 ---
 
@@ -122,9 +128,7 @@ Itafika is open source, so you can change it to fit your needs. If your shop has
 
 ## Status
 
-🚧 **Phase 1 — Currently being built.**
-
-The basic parts are already working: the API, the database, tests, and a simple shop example.
+Phase 1 works, and the Phase 2 code (portal, moderation, provider bookings) is built.
 
 You can see the live API here: `https://itafika-api.emcie4.workers.dev`.
 
@@ -132,15 +136,15 @@ Check [`docs/status.md`](docs/status.md) to see exactly what is ready.
 
 | Phase | What | State |
 |-------|------|-------|
-| **1 — Basic API** | Prices and locations for common routes. Booking and tracking are also ready. | Working now |
-| **2 — Growing the system** | More towns, providers, verified prices, provider on-ramps, and shop-referenced booking handoff. | Planned |
-| **3 — Better results** | Improving prices and reliability scores based on real deliveries. | Planned |
+| **1: Basic API** | Prices and locations for common routes. Booking and tracking are also ready. | Working now |
+| **2: Growing the system** | More towns, providers, verified prices, provider on-ramps, and shop-referenced booking handoff. | Code ready; data and provider invitations next |
+| **3: Better results** | Improving prices and reliability scores based on real deliveries. | Planned |
 
 ---
 
 ## Quickstart (Try it yourself)
 
-> You need Node.js >= 20, pnpm, and Wrangler installed.
+> You need Node.js >= 22.19 and pnpm installed.
 
 ```bash
 pnpm install
@@ -162,8 +166,8 @@ Start with [`CONTRIBUTING.md`](CONTRIBUTING.md). If you want to connect a new de
 
 ## License
 
-[MIT](LICENSE) — you can use this for anything, including for-profit businesses. The code is free for everyone to copy and use. The real value is the community-maintained list of how delivery actually works in Kenya.
+[MIT](LICENSE). You can use this for anything, including for-profit businesses. The code is free for everyone to copy and use. The real value is the community-maintained list of how delivery actually works in Kenya.
 
 ---
 
-*Itafika — so that any shop can simply say: it will arrive.*
+*Itafika, so that any shop can simply say: it will arrive.*

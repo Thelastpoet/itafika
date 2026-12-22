@@ -1,6 +1,6 @@
 # How to Deploy the Worker
 
-This guide is for maintainers who need to deploy the `@itafika/worker` package to Cloudflare. 
+This guide is for maintainers who need to deploy the `@itafika/worker` package to Cloudflare.
 
 ## Preparation
 
@@ -26,9 +26,15 @@ Wrangler will give you a `database_id` (a long string of letters and numbers). C
 
 ## Step 2: Set the Database ID
 
-Open [packages/worker/wrangler.jsonc](/home/manu/development/itafika/packages/worker/wrangler.jsonc).
+Open [packages/worker/wrangler.jsonc](../packages/worker/wrangler.jsonc).
 
 Find `database_id` and paste the ID you just copied.
+
+Then create the R2 bucket that holds the daily reference export:
+
+```bash
+pnpm --filter @itafika/worker exec wrangler r2 bucket create itafika-reference-exports
+```
 
 ## Step 3: Run Migrations
 
@@ -40,6 +46,11 @@ pnpm --filter @itafika/worker db:migrate:remote
 
 ## Step 4: Add Reference Data (Seed)
 
+> **Only seed a new database.** The seed deletes every zone, provider, mode, rate and
+> freshness date and reloads them from `spec/data/`. Changes that moderators approved
+> online are lost, and it fails if a provider account or booking uses a provider that is
+> not in the CSV files.
+
 To fill your database with the current seed reference data for zones, providers, modes,
 routes, rates, and freshness, run:
 
@@ -47,7 +58,16 @@ routes, rates, and freshness, run:
 pnpm --filter @itafika/worker db:seed:remote
 ```
 
-## Step 5: Deploy the API
+## Step 5: Build the Portal
+
+The Worker serves the portal bundle from `apps/portal/dist`, so build it before every
+deploy:
+
+```bash
+pnpm --filter @itafika/portal build
+```
+
+## Step 6: Deploy the API and Portal
 
 Now you are ready to put the Worker online:
 
@@ -55,7 +75,32 @@ Now you are ready to put the Worker online:
 pnpm --filter @itafika/worker run deploy
 ```
 
-## Step 6: Test It
+The Worker answers every `/v1/*` path itself and serves the portal through the `ASSETS`
+binding for everything else. The worker also writes reference export snapshots to the
+`reference_exports` R2 bucket and runs the export cron at 02:10 UTC.
+
+## Step 7: Give People Access
+
+Moderators sign in with a token. Set `MODERATOR_TOKENS` to a JSON object that maps each
+token to a moderator name, for example `{"<long random token>":"asha"}`. Wrangler asks for
+the value, so it never appears in your shell history:
+
+```bash
+pnpm --filter @itafika/worker exec wrangler secret put MODERATOR_TOKENS
+```
+
+For local development, put the same line in `packages/worker/.dev.vars`, which Git ignores.
+
+Providers sign in with a token too. This creates one, shows it once, and stores only its
+hash. Leave out `--remote` to add it to your local database instead:
+
+```bash
+pnpm --filter @itafika/worker provider:token --provider-id mololine --display-name "Mololine Nakuru desk" --remote
+```
+
+From then on, bookings for that provider wait for it to accept them in the portal.
+
+## Step 8: Test It
 
 Once the deploy finishes, Cloudflare will give you a URL. Test it using `curl` or your browser:
 
@@ -71,6 +116,7 @@ If you see a list of zones (locations), your deployment was successful!
 |---|---|---|
 | Setup Tables | `pnpm --filter @itafika/worker db:migrate:local` | `pnpm --filter @itafika/worker db:migrate:remote` |
 | Add Data | `pnpm --filter @itafika/worker db:seed:local` | `pnpm --filter @itafika/worker db:seed:remote` |
+| Build Portal | `pnpm --filter @itafika/portal build` | `pnpm --filter @itafika/portal build` |
 | Start Server | `pnpm --filter @itafika/worker dev` | `pnpm --filter @itafika/worker run deploy` |
 
 ## Quick Tips

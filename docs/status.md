@@ -4,16 +4,16 @@ This project is currently being built as a delivery orchestration API/control pl
 
 This page shows what is currently working and what is still being built. Use it together with these other docs:
 
-- `README.md` — High-level overview.
-- `docs/Itafika-Concept-Doc.md` — Long-term vision.
-- `docs/next-phase.md` — What we are working on next.
-- `spec/` — The technical rules and data format.
+- `README.md`: high-level overview.
+- `docs/Itafika-Concept-Doc.md`: long-term vision.
+- `docs/next-phase.md`: what we are working on next.
+- `spec/`: the technical rules and data format.
 
 ## What works now
 
-We have a solid foundation for Phase 1:
+Phase 1 and the Phase 2 code are in place:
 
-- **Project structure:** A organized code repository.
+- **Project structure:** An organized code repository.
 - **Core engine:** The code that calculates delivery options and prices.
 - **API:** A working version of the API on Cloudflare.
 - **Adapters:** Examples of how to connect to delivery providers.
@@ -22,6 +22,7 @@ We have a solid foundation for Phase 1:
 - **Testing:** Automated tests to ensure everything works as expected.
 - **Live API:** A version of the API you can try right now.
 - **Shop example:** A simple example of an online shop using Itafika.
+- **Portal:** Pages to suggest data, review suggestions, and let providers answer bookings.
 
 ## What the API can do today
 
@@ -34,6 +35,9 @@ The API supports these actions:
 - Create delivery orchestration state from a selected quote and get a tracking ID.
 - Track a parcel and see its history.
 - Add manual updates to a delivery.
+- Take suggested data changes, and let moderators approve or reject them.
+- Let invited providers suggest their own prices, answer bookings, and update tracking.
+- Export the reference data for anyone to use.
 
 Current behavior is simple:
 
@@ -41,21 +45,22 @@ Current behavior is simple:
 - Quotes are valid for 24 hours.
 - You can only book a quote once.
 - Tracking uses one status flow across providers.
-- The current Worker still includes Phase 1 booking-contact compatibility. ADR 0025 defines the Phase 2 boundary: shops keep customer/order/contact data and Itafika stores shop references plus delivery orchestration state.
+- Shops keep customer, order and contact data. Itafika stores only the shop's order reference and optional handoff link (ADR 0025); contact fields sent with a booking are ignored.
+- A provider with a portal account has 24 hours to answer a booking. A booking with any other provider stays requested until the shop records the answer.
 
 ## What is still being improved
 
 Some parts of the project are just starting out:
 
-- **Price freshness:** Prices come from the community-maintained dataset. Keeping them fresh is community work — checking prices, updating them, and recording a source for every one.
-- **Tracking updates:** Tracking works through booking events and manual updates. Updates confirmed by providers (for example, a parcel desk replying on WhatsApp) come next.
-- **Data coverage:** We are still adding more towns and providers. Some data is just for testing right now.
+- **Price freshness:** Prices come from the community-maintained dataset. Keeping them fresh is community work: checking prices, updating them, and recording a source for every one.
+- **Tracking updates:** Tracking works through booking events, manual updates, and updates from providers in the portal. Anyone with a tracking ID can add a manual update, because that route has no sign-in yet (ADR 0012).
+- **Data coverage:** Prices so far come from the lists that Posta, Easy Coach and ParcelGrid publish, and cover only their lightest weight band. Most licensed transporters are listed without a price.
 
 ## What is planned for the future
 
 These are big features we want to add as the project grows:
 
-- Provider on-ramps — hosted universal adapter surfaces for routes, rates, booking confirmation, and tracking updates.
+- Live connections to couriers that have their own systems.
 - Automatic background tasks (like checking for tracking updates).
 - Better tools for handling complicated delivery steps and retries.
 
@@ -69,11 +74,10 @@ If you want to run it on your own computer or deploy it yourself, see [`docs/dep
 
 ## What we are working on right now
 
-The main Phase 1 features are ready. Now we are focused on:
+Now we are focused on:
 
 - **Adding more data:** Replacing test prices with real ones and adding more towns.
-- **Easier contribution:** Making it easier for non-developers and providers to submit reference data through the provider on-ramp and online moderation flow.
-- **Provider handoff:** Implementing shop-referenced provider tasks for providers that use the hosted universal adapter surface.
+- **Inviting providers:** Giving the first providers access to the portal.
 
 ## How to contribute
 

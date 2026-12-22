@@ -1,271 +1,170 @@
-import { createSubmissionId } from "./policy.js";
+import type {
+  Submission,
+  SubmissionCreateRequest,
+  SubmissionDetail,
+  SubmissionOperation,
+  SubmissionStatus,
+  SubmissionTarget,
+} from "@itafika/core";
 
-// ADR 0023: reference-data contributions enter a moderation queue; an approval applies the
-// change and records it in the append-only change_log.
+import { createSubmissionId, REDACTION_MARKER } from "./policy.js";
+import { parseText } from "./validation.js";
 
-export type SubmissionTarget = "rates" | "zones" | "providers" | "modes";
-export type SubmissionOperation = "create" | "update";
-export type SubmissionStatus = "pending" | "approved" | "rejected";
+export type { Submission, SubmissionOperation, SubmissionStatus, SubmissionTarget } from "@itafika/core";
+export type SubmissionInput = SubmissionCreateRequest;
 
-export interface SubmissionInput {
-  target: SubmissionTarget;
-  operation: SubmissionOperation;
-  payload: unknown;
-  source: string;
-  submitted_by: string;
+type SubmissionRow = Omit<Submission, "payload"> & { payload: string };
+type Payload = Record<string, unknown>;
+type ReferenceRow = Record<string, string | number | null>;
+
+interface TargetRules {
+  /** Columns that identify a row, in the order they appear in `change_log.row_key`. */
+  keyColumns: readonly string[];
+  /** Returns the full row to store, or null if the payload is not valid. */
+  parse(payload: Payload, operation: SubmissionOperation): ReferenceRow | null;
+  /** Rows in other tables that this one points at. */
+  references(row: ReferenceRow): { table: "providers" | "zones" | "modes"; id: string }[];
 }
 
-export interface Submission {
-  id: string;
-  target: SubmissionTarget;
-  operation: SubmissionOperation;
-  payload: unknown;
-  source: string;
-  submitted_by: string;
-  status: SubmissionStatus;
-  submitted_at: string;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  review_note: string | null;
+const SOURCE_MAX_LENGTH = 500;
+const SLUG_ID_RE = /^[a-z][a-z0-9_]*$/;
+const ZONE_ID_RE = /^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2,6}$/;
+const ZONE_TYPES = new Set<unknown>(["cbd_hub", "stage", "residential_area"]);
+const COLLECTION_TYPES = new Set<unknown>(["office_pickup", "door_delivery"]);
+
+/**
+ * New rows must follow the id format. Updates only name a row that already exists, and
+ * some of the first ids (ZONE_ELD_MAIN, 2nk) are older than the format.
+ */
+function parseId(value: unknown, format: RegExp, operation: SubmissionOperation): string | null {
+  const id = parseText(value);
+  return id !== null && (operation === "update" || format.test(id)) ? id : null;
 }
 
-interface SubmissionRow {
-  id: string;
-  target: SubmissionTarget;
-  operation: SubmissionOperation;
-  payload: string;
-  source: string;
-  submitted_by: string;
-  status: SubmissionStatus;
-  submitted_at: string;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  review_note: string | null;
+function isWholeKes(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
 }
+
+function isNumberBetween(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && value >= min && value <= max;
+}
+
+const TARGETS: Record<SubmissionTarget, TargetRules> = {
+  rates: {
+    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id"],
+    parse(p) {
+      const provider_id = parseText(p.provider_id);
+      const origin_zone_id = parseText(p.origin_zone_id);
+      const destination_zone_id = parseText(p.destination_zone_id);
+      const est_time = parseText(p.est_time);
+      const source = parseText(p.source, SOURCE_MAX_LENGTH);
+      const max_weight_kg = p.max_weight_kg ?? null;
+      if (provider_id === null || origin_zone_id === null || destination_zone_id === null) return null;
+      if (est_time === null || source === null) return null;
+      if (!isWholeKes(p.base_cost_kes) || !isWholeKes(p.cost_per_kg_kes)) return null;
+      if (max_weight_kg !== null && !isNumberBetween(max_weight_kg, Number.MIN_VALUE, Number.MAX_VALUE)) return null;
+      if (!COLLECTION_TYPES.has(p.collection_type)) return null;
+      return {
+        provider_id,
+        origin_zone_id,
+        destination_zone_id,
+        base_cost_kes: p.base_cost_kes,
+        cost_per_kg_kes: p.cost_per_kg_kes,
+        est_time,
+        max_weight_kg,
+        collection_type: p.collection_type as string,
+        source,
+      };
+    },
+    references: (row) => [
+      { table: "providers", id: String(row.provider_id) },
+      { table: "zones", id: String(row.origin_zone_id) },
+      { table: "zones", id: String(row.destination_zone_id) },
+    ],
+  },
+  zones: {
+    keyColumns: ["id"],
+    parse(p, operation) {
+      const id = parseId(p.id, ZONE_ID_RE, operation);
+      const name = parseText(p.name);
+      const town = parseText(p.town);
+      const county = parseText(p.county);
+      const { lat, lng } = p;
+      if (id === null || name === null || town === null || county === null) return null;
+      if (!ZONE_TYPES.has(p.type)) return null;
+      const row = { id, name, type: p.type as string, town, county };
+      if (lat === null && lng === null) return { ...row, lat, lng };
+      if (!isNumberBetween(lat, -5, 5) || !isNumberBetween(lng, 33, 42)) return null;
+      return { ...row, lat, lng };
+    },
+    references: () => [],
+  },
+  providers: {
+    keyColumns: ["id"],
+    parse(p, operation) {
+      const id = parseId(p.id, SLUG_ID_RE, operation);
+      const name = parseText(p.name);
+      const type = parseText(p.type);
+      const reliability_score = p.reliability_score ?? null;
+      if (id === null || name === null || type === null) return null;
+      if (reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
+      return { id, name, type, reliability_score };
+    },
+    references: (row) => [{ table: "modes", id: String(row.type) }],
+  },
+  modes: {
+    keyColumns: ["id"],
+    parse(p, operation) {
+      const id = parseId(p.id, SLUG_ID_RE, operation);
+      const label = parseText(p.label);
+      const source = parseText(p.source, SOURCE_MAX_LENGTH);
+      const hasDescription = p.description !== undefined && p.description !== null && p.description !== "";
+      const description = hasDescription ? parseText(p.description, SOURCE_MAX_LENGTH) : null;
+      if (id === null || label === null || source === null) return null;
+      if (hasDescription && description === null) return null;
+      return { id, label, description, source };
+    },
+    references: () => [],
+  },
+};
 
 function toSubmission(row: SubmissionRow): Submission {
-  return { ...row, payload: JSON.parse(row.payload) as unknown };
+  const payload = row.payload === REDACTION_MARKER ? { redacted: true } : (JSON.parse(row.payload) as Payload);
+  return { ...row, payload };
 }
 
-function nonEmptyString(v: unknown): v is string {
-  return typeof v === "string" && v.trim().length > 0;
+async function loadRow(db: D1Database, target: SubmissionTarget, row: ReferenceRow): Promise<Payload | null> {
+  const { keyColumns } = TARGETS[target];
+  return await db
+    .prepare(`SELECT * FROM ${target} WHERE ${keyColumns.map((column) => `${column} = ?`).join(" AND ")}`)
+    .bind(...keyColumns.map((column) => row[column]))
+    .first<Payload>();
 }
 
-function nonNegativeInt(v: unknown): v is number {
-  return typeof v === "number" && Number.isInteger(v) && v >= 0;
+async function referencesExist(db: D1Database, target: SubmissionTarget, row: ReferenceRow): Promise<boolean> {
+  const references = TARGETS[target].references(row);
+  if (references.length === 0) return true;
+  const found = await db.batch(references.map(({ table, id }) => db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).bind(id)));
+  return found.every(({ results }) => results.length > 0);
 }
 
-function optionalString(v: unknown): v is string | null | undefined {
-  return v === null || v === undefined || typeof v === "string";
-}
+/** Thrown when a new place asks for an id that another place has, or has asked for. */
+export class PlaceIdTaken extends Error {}
 
-interface Applier<T> {
-  parse(payload: unknown): T | null;
-  rowKey(p: T): string;
-  validate?(db: D1Database, p: T): Promise<boolean>;
-  upsert(db: D1Database, p: T): D1PreparedStatement;
-}
+/**
+ * Stores a submission for review, or returns null if the payload is not valid. A price
+ * names its places by id, so two different new places must never share one: the later
+ * submission is refused. Sending the same place again returns the first submission.
+ */
+export async function createSubmission(db: D1Database, input: SubmissionInput, now: string): Promise<Submission | null> {
+  const payload = TARGETS[input.target].parse(input.payload, input.operation);
+  if (payload === null) return null;
 
-interface RatesPayload {
-  provider_id: string;
-  origin_zone_id: string;
-  destination_zone_id: string;
-  base_cost_kes: number;
-  cost_per_kg_kes: number;
-  est_time: string;
-  max_weight_kg: number | null;
-  collection_type: "office_pickup" | "door_delivery";
-  source: string;
-}
-
-const ratesApplier: Applier<RatesPayload> = {
-  parse(payload) {
-    if (typeof payload !== "object" || payload === null) return null;
-    const p = payload as Record<string, unknown>;
-    if (!nonEmptyString(p.provider_id)) return null;
-    if (!nonEmptyString(p.origin_zone_id)) return null;
-    if (!nonEmptyString(p.destination_zone_id)) return null;
-    if (!nonNegativeInt(p.base_cost_kes)) return null;
-    if (!nonNegativeInt(p.cost_per_kg_kes)) return null;
-    if (!nonEmptyString(p.est_time)) return null;
-    if (p.max_weight_kg !== null && !(typeof p.max_weight_kg === "number" && p.max_weight_kg > 0)) return null;
-    if (p.collection_type !== "office_pickup" && p.collection_type !== "door_delivery") return null;
-    if (!nonEmptyString(p.source)) return null;
-    return {
-      provider_id: p.provider_id,
-      origin_zone_id: p.origin_zone_id,
-      destination_zone_id: p.destination_zone_id,
-      base_cost_kes: p.base_cost_kes,
-      cost_per_kg_kes: p.cost_per_kg_kes,
-      est_time: p.est_time,
-      max_weight_kg: p.max_weight_kg ?? null,
-      collection_type: p.collection_type,
-      source: p.source,
-    };
-  },
-  rowKey: (p) => `${p.provider_id}|${p.origin_zone_id}|${p.destination_zone_id}`,
-  upsert: (db, p) =>
-    db
-      .prepare(
-        `INSERT INTO rates (provider_id, origin_zone_id, destination_zone_id, base_cost_kes, cost_per_kg_kes, est_time, max_weight_kg, collection_type, source)
-         VALUES (?,?,?,?,?,?,?,?,?)
-         ON CONFLICT (provider_id, origin_zone_id, destination_zone_id) DO UPDATE SET
-           base_cost_kes = excluded.base_cost_kes,
-           cost_per_kg_kes = excluded.cost_per_kg_kes,
-           est_time = excluded.est_time,
-           max_weight_kg = excluded.max_weight_kg,
-           collection_type = excluded.collection_type,
-           source = excluded.source`,
-      )
-      .bind(
-        p.provider_id,
-        p.origin_zone_id,
-        p.destination_zone_id,
-        p.base_cost_kes,
-        p.cost_per_kg_kes,
-        p.est_time,
-        p.max_weight_kg,
-        p.collection_type,
-        p.source,
-      ),
-};
-
-interface ZonePayload {
-  id: string;
-  name: string;
-  type: "cbd_hub" | "stage" | "residential_area";
-  town: string;
-  county: string | null;
-  lat: number | null;
-  lng: number | null;
-}
-
-const ZONE_TYPES = new Set(["cbd_hub", "stage", "residential_area"]);
-
-const zonesApplier: Applier<ZonePayload> = {
-  parse(payload) {
-    if (typeof payload !== "object" || payload === null) return null;
-    const p = payload as Record<string, unknown>;
-    if (!nonEmptyString(p.id) || !nonEmptyString(p.name) || !nonEmptyString(p.town)) return null;
-    if (typeof p.type !== "string" || !ZONE_TYPES.has(p.type)) return null;
-    if (!optionalString(p.county)) return null;
-    const lat = p.lat ?? null;
-    const lng = p.lng ?? null;
-    if ((lat === null) !== (lng === null)) return null;
-    if (lat !== null && (typeof lat !== "number" || typeof lng !== "number")) return null;
-    return {
-      id: p.id,
-      name: p.name,
-      type: p.type as ZonePayload["type"],
-      town: p.town,
-      county: (p.county as string | undefined) ?? null,
-      lat: lat as number | null,
-      lng: lng as number | null,
-    };
-  },
-  rowKey: (p) => p.id,
-  upsert: (db, p) =>
-    db
-      .prepare(
-        `INSERT INTO zones (id, name, type, town, county, lat, lng) VALUES (?,?,?,?,?,?,?)
-         ON CONFLICT (id) DO UPDATE SET
-           name = excluded.name, type = excluded.type, town = excluded.town,
-           county = excluded.county, lat = excluded.lat, lng = excluded.lng`,
-      )
-      .bind(p.id, p.name, p.type, p.town, p.county, p.lat, p.lng),
-};
-
-interface ProviderPayload {
-  id: string;
-  name: string;
-  type: string;
-  reliability_score: number | null;
-}
-
-const providersApplier: Applier<ProviderPayload> = {
-  parse(payload) {
-    if (typeof payload !== "object" || payload === null) return null;
-    const p = payload as Record<string, unknown>;
-    if (!nonEmptyString(p.id) || !nonEmptyString(p.name) || !nonEmptyString(p.type)) return null;
-    const score = p.reliability_score ?? null;
-    if (score !== null && !(typeof score === "number" && score >= 0 && score <= 1)) return null;
-    return { id: p.id, name: p.name, type: p.type, reliability_score: score as number | null };
-  },
-  rowKey: (p) => p.id,
-  async validate(db, p) {
-    const mode = await db.prepare("SELECT id FROM modes WHERE id = ?").bind(p.type).first();
-    return mode !== null;
-  },
-  upsert: (db, p) =>
-    db
-      .prepare(
-        `INSERT INTO providers (id, name, type, reliability_score) VALUES (?,?,?,?)
-         ON CONFLICT (id) DO UPDATE SET
-           name = excluded.name, type = excluded.type, reliability_score = excluded.reliability_score`,
-      )
-      .bind(p.id, p.name, p.type, p.reliability_score),
-};
-
-interface ModePayload {
-  id: string;
-  label: string;
-  description: string | null;
-  source: string;
-}
-
-const MODE_ID_RE = /^[a-z][a-z0-9_]*$/;
-
-const modesApplier: Applier<ModePayload> = {
-  parse(payload) {
-    if (typeof payload !== "object" || payload === null) return null;
-    const p = payload as Record<string, unknown>;
-    if (typeof p.id !== "string" || !MODE_ID_RE.test(p.id)) return null;
-    if (!nonEmptyString(p.label) || !nonEmptyString(p.source)) return null;
-    if (!optionalString(p.description)) return null;
-    return { id: p.id, label: p.label, description: (p.description as string | undefined) ?? null, source: p.source };
-  },
-  rowKey: (p) => p.id,
-  upsert: (db, p) =>
-    db
-      .prepare(
-        `INSERT INTO modes (id, label, description, source) VALUES (?,?,?,?)
-         ON CONFLICT (id) DO UPDATE SET label = excluded.label, description = excluded.description, source = excluded.source`,
-      )
-      .bind(p.id, p.label, p.description, p.source),
-};
-
-const appliers: { [K in SubmissionTarget]: Applier<unknown> } = {
-  rates: ratesApplier as unknown as Applier<unknown>,
-  zones: zonesApplier as unknown as Applier<unknown>,
-  providers: providersApplier as unknown as Applier<unknown>,
-  modes: modesApplier as unknown as Applier<unknown>,
-};
-
-function isConstraintError(e: unknown): boolean {
-  return e instanceof Error && /constraint|FOREIGN KEY|UNIQUE|NOT NULL|CHECK/i.test(e.message);
-}
-
-export async function createSubmission(
-  db: D1Database,
-  input: SubmissionInput,
-  now: string,
-): Promise<Submission | null> {
-  const applier = appliers[input.target];
-  if (!applier || applier.parse(input.payload) === null) return null;
-
-  const id = createSubmissionId();
-  await db
-    .prepare(
-      "INSERT INTO submissions (id, target, operation, payload, source, submitted_by, status, submitted_at) VALUES (?,?,?,?,?,?,'pending',?)",
-    )
-    .bind(id, input.target, input.operation, JSON.stringify(input.payload), input.source, input.submitted_by, now)
-    .run();
-
-  return {
-    id,
+  const submission: Submission = {
+    id: createSubmissionId(),
     target: input.target,
     operation: input.operation,
-    payload: input.payload,
+    payload,
     source: input.source,
     submitted_by: input.submitted_by,
     status: "pending",
@@ -274,13 +173,53 @@ export async function createSubmission(
     reviewed_at: null,
     review_note: null,
   };
+  const values = [submission.id, input.target, input.operation, JSON.stringify(payload), input.source, input.submitted_by, now];
+  const insert = "INSERT INTO submissions (id, target, operation, payload, source, submitted_by, status, submitted_at)";
+
+  if (input.target !== "zones" || input.operation !== "create") {
+    await db.prepare(`${insert} VALUES (?,?,?,?,?,?,'pending',?)`).bind(...values).run();
+    return submission;
+  }
+
+  // Old reviewed payloads are replaced by plain text (REDACTION_MARKER), which is not JSON.
+  const sameId = "target = 'zones' AND operation = 'create' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.id') END = ?8";
+  const { meta } = await db
+    .prepare(
+      `${insert} SELECT ?1,?2,?3,?4,?5,?6,'pending',?7
+       WHERE NOT EXISTS (SELECT 1 FROM zones WHERE id = ?8) AND NOT EXISTS (SELECT 1 FROM submissions WHERE ${sameId})`,
+    )
+    .bind(...values, payload.id)
+    .run();
+  if (meta.changes > 0) return submission;
+
+  const repeat = await db
+    .prepare(
+      `SELECT * FROM submissions
+       WHERE target = 'zones' AND operation = 'create' AND status = 'pending' AND payload = ? AND source = ? AND submitted_by = ?`,
+    )
+    .bind(JSON.stringify(payload), input.source, input.submitted_by)
+    .first<SubmissionRow>();
+  if (!repeat) throw new PlaceIdTaken();
+  return toSubmission(repeat);
 }
 
-export async function listSubmissions(db: D1Database, status?: SubmissionStatus): Promise<Submission[]> {
-  const query = status
-    ? db.prepare("SELECT * FROM submissions WHERE status = ? ORDER BY submitted_at, id").bind(status)
-    : db.prepare("SELECT * FROM submissions ORDER BY submitted_at, id");
-  const { results } = await query.all<SubmissionRow>();
+/** The pending queue is oldest first; reviewed submissions are newest first. */
+export async function listSubmissions(
+  db: D1Database,
+  status?: SubmissionStatus,
+  target?: SubmissionTarget,
+  limit = 100,
+): Promise<Submission[]> {
+  const order = status === "pending" ? "ASC" : "DESC";
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM submissions
+       WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR target = ?2)
+       ORDER BY submitted_at ${order}, id ${order}
+       LIMIT ?3`,
+    )
+    .bind(status ?? null, target ?? null, limit)
+    .all<SubmissionRow>();
   return results.map(toSubmission);
 }
 
@@ -289,9 +228,56 @@ export async function getSubmission(db: D1Database, id: string): Promise<Submiss
   return row ? toSubmission(row) : null;
 }
 
+export async function getSubmissionDetails(db: D1Database, id: string): Promise<SubmissionDetail | null> {
+  const submission = await getSubmission(db, id);
+  if (!submission) return null;
+  const row = TARGETS[submission.target].parse(submission.payload, submission.operation);
+  return { submission, current_row: row ? await loadRow(db, submission.target, row) : null };
+}
+
 export type ReviewResult =
   | { ok: true; submission: Submission }
-  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" };
+  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" | "row_exists" | "row_missing" };
+
+// True only inside the batch that approved the submission: approved, not yet logged.
+// If two reviewers act together, the second batch matches nothing.
+const NEWLY_APPROVED = `EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'approved')
+  AND NOT EXISTS (SELECT 1 FROM change_log WHERE submission_id = ?)`;
+
+function writeRow(db: D1Database, submission: Submission, row: ReferenceRow): D1PreparedStatement {
+  const { target, operation, id } = submission;
+  const { keyColumns } = TARGETS[target];
+  const columns = Object.keys(row);
+
+  if (operation === "create") {
+    return db
+      .prepare(`INSERT INTO ${target} (${columns.join(", ")}) SELECT ${columns.map(() => "?").join(", ")} WHERE ${NEWLY_APPROVED}`)
+      .bind(...columns.map((column) => row[column]), id, id);
+  }
+
+  const changed = columns.filter((column) => !keyColumns.includes(column));
+  return db
+    .prepare(
+      `UPDATE ${target} SET ${changed.map((column) => `${column} = ?`).join(", ")}
+       WHERE ${keyColumns.map((column) => `${column} = ?`).join(" AND ")} AND ${NEWLY_APPROVED}`,
+    )
+    .bind(...changed.map((column) => row[column]), ...keyColumns.map((column) => row[column]), id, id);
+}
+
+/** Dates the town a reviewed zone or rate belongs to, so every town has a date (ADR 0011). */
+function markTownReviewed(db: D1Database, submission: Submission, row: ReferenceRow, now: string): D1PreparedStatement[] {
+  if (submission.target !== "zones" && submission.target !== "rates") return [];
+  const zoneId = submission.target === "zones" ? row.id : row.destination_zone_id;
+  return [
+    db
+      .prepare(
+        `INSERT INTO freshness (town, last_updated)
+         SELECT town, ? FROM zones WHERE id = ? AND ${NEWLY_APPROVED}
+         ON CONFLICT (town) DO UPDATE SET last_updated = excluded.last_updated`,
+      )
+      .bind(now.slice(0, 10), zoneId, submission.id, submission.id),
+  ];
+}
 
 export async function approveSubmission(
   db: D1Database,
@@ -300,76 +286,75 @@ export async function approveSubmission(
   reviewNote: string | null,
   now: string,
 ): Promise<ReviewResult> {
-  const existing = await getSubmission(db, id);
-  if (!existing) return { ok: false, reason: "not_found" };
-  if (existing.status !== "pending") return { ok: false, reason: "already_reviewed" };
+  const submission = await getSubmission(db, id);
+  if (!submission) return { ok: false, reason: "not_found" };
+  if (submission.status !== "pending") return { ok: false, reason: "already_reviewed" };
 
-  const applier = appliers[existing.target];
-  const parsed = applier.parse(existing.payload);
-  if (parsed === null) return { ok: false, reason: "invalid_payload" };
-  if (applier.validate && !(await applier.validate(db, parsed))) return { ok: false, reason: "invalid_payload" };
+  const { target, operation } = submission;
+  const row = TARGETS[target].parse(submission.payload, operation);
+  if (row === null) return { ok: false, reason: "invalid_payload" };
 
-  const rowKey = applier.rowKey(parsed);
-  const before = await db
-    .prepare(`SELECT * FROM ${existing.target} WHERE ${rowKeyWhere(existing.target)}`)
-    .bind(...rowKeyBinds(existing.target, rowKey))
-    .first();
+  const currentRow = await loadRow(db, target, row);
+  if (operation === "create" && currentRow) return { ok: false, reason: "row_exists" };
+  if (operation === "update" && !currentRow) return { ok: false, reason: "row_missing" };
+  if (!(await referencesExist(db, target, row))) return { ok: false, reason: "invalid_payload" };
 
+  const rowKey = TARGETS[target].keyColumns.map((column) => row[column]).join("|");
   try {
-    await db.batch([
-      applier.upsert(db, parsed),
+    const [approved] = await db.batch([
       db
         .prepare(
-          "INSERT INTO change_log (target, operation, row_key, before, after, source, changed_by, submission_id, changed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+          "UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+        )
+        .bind(reviewer, now, reviewNote, id),
+      writeRow(db, submission, row),
+      ...markTownReviewed(db, submission, row, now),
+      db
+        .prepare(
+          `INSERT INTO change_log (target, operation, row_key, before, after, source, changed_by, submission_id, changed_at)
+           SELECT ?,?,?,?,?,?,?,?,? WHERE ${NEWLY_APPROVED}`,
         )
         .bind(
-          existing.target,
-          existing.operation,
+          target,
+          operation,
           rowKey,
-          before ? JSON.stringify(before) : null,
-          JSON.stringify(parsed),
-          existing.source,
+          currentRow ? JSON.stringify(currentRow) : null,
+          JSON.stringify(row),
+          submission.source,
           reviewer,
           id,
           now,
+          id,
+          id,
         ),
-      db
-        .prepare("UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?")
-        .bind(reviewer, now, reviewNote, id),
     ]);
-  } catch (e) {
-    if (isConstraintError(e)) return { ok: false, reason: "invalid_payload" };
-    throw e;
+    if (approved.meta.changes === 0) return { ok: false, reason: "already_reviewed" };
+  } catch (error) {
+    // Another submission created the same row, or removed one this row points at, after the checks above.
+    if (error instanceof Error && /UNIQUE constraint/i.test(error.message)) return { ok: false, reason: "row_exists" };
+    if (error instanceof Error && /constraint/i.test(error.message)) return { ok: false, reason: "invalid_payload" };
+    throw error;
   }
 
   return { ok: true, submission: (await getSubmission(db, id))! };
-}
-
-function rowKeyWhere(target: SubmissionTarget): string {
-  return target === "rates"
-    ? "provider_id = ? AND origin_zone_id = ? AND destination_zone_id = ?"
-    : "id = ?";
-}
-
-function rowKeyBinds(target: SubmissionTarget, rowKey: string): string[] {
-  return target === "rates" ? rowKey.split("|") : [rowKey];
 }
 
 export async function rejectSubmission(
   db: D1Database,
   id: string,
   reviewer: string,
-  reviewNote: string | null,
+  reviewNote: string,
   now: string,
 ): Promise<ReviewResult> {
-  const existing = await getSubmission(db, id);
-  if (!existing) return { ok: false, reason: "not_found" };
-  if (existing.status !== "pending") return { ok: false, reason: "already_reviewed" };
-
-  await db
-    .prepare("UPDATE submissions SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?")
+  const { meta } = await db
+    .prepare(
+      "UPDATE submissions SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+    )
     .bind(reviewer, now, reviewNote, id)
     .run();
 
-  return { ok: true, submission: (await getSubmission(db, id))! };
+  const submission = await getSubmission(db, id);
+  if (!submission) return { ok: false, reason: "not_found" };
+  if (meta.changes === 0) return { ok: false, reason: "already_reviewed" };
+  return { ok: true, submission };
 }

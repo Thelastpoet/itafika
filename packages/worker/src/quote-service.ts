@@ -1,7 +1,7 @@
 import type { Quote, QuoteRequest } from "@itafika/core";
 import { StaticRateAdapter, aggregateQuotes } from "@itafika/adapters";
 
-import { getZone, loadQuoteData, persistQuotes, pruneExpiredQuotes, zonesExist } from "./db.js";
+import { getZone, loadQuoteData, persistQuotes, zonesExist } from "./db.js";
 import { createQuoteId, quoteExpiresAt } from "./policy.js";
 
 /**
@@ -27,7 +27,6 @@ export async function createQuotes(
   }
 
   const now = new Date().toISOString();
-  await pruneExpiredQuotes(db, now);
 
   // The adapter names an office-pickup collection point from the destination zone, so
   // hand it that zone (ADR 0016).

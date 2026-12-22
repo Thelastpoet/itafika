@@ -1,3 +1,11 @@
 export * from "./types.js";
 export { estimateCostKes, rateAppliesToWeight } from "./quote.js";
-export { TRACKING_STATUS_FLOW, canAdvanceTrackingStatus, latestTrackingStatus } from "./tracking.js";
+export {
+  PHYSICAL_TRACKING_STATUSES,
+  TRACKING_STATUS_FLOW,
+  canAdvanceTrackingStatus,
+  isPhysicalTrackingStatus,
+  isTrackingStatus,
+  latestTrackingStatus,
+} from "./tracking.js";
+export type { PhysicalTrackingStatus } from "./tracking.js";

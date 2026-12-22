@@ -4,9 +4,9 @@
   "private": true,
   "description": "A delivery orchestration API/control plane for ecommerce checkout in Kenya",
   "license": "MIT",
-  "packageManager": "pnpm@10.30.3",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "data:validate": "pnpm --filter @itafika/worker data:validate",
