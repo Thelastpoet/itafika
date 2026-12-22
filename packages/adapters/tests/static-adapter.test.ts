@@ -103,6 +103,22 @@ describe("StaticRateAdapter", () => {
     ).resolves.toBeNull();
   });
 
+  it("uses the band the weight falls in, even when a heavier band would come out cheaper", async () => {
+    const band = (max_weight_kg: number | undefined, base_cost_kes: number, cost_per_kg_kes = 0) => ({
+      ...rates[0]!,
+      base_cost_kes,
+      cost_per_kg_kes,
+      max_weight_kg,
+    });
+    const banded = new StaticRateAdapter({ provider, zones, rates: [band(undefined, 0, 29), band(7, 350), band(25, 650), band(10, 400)] });
+    const price = async (package_weight_kg: number) =>
+      (await banded.quote({ origin_zone_id: "ZONE_NBI_CBD_01", destination_zone_id: "ZONE_NKR_MAIN", package_weight_kg }))?.estimated_cost_kes;
+    expect(await Promise.all([1, 7, 7.5, 10, 10.1, 25, 26, 40].map(price))).toEqual([350, 350, 400, 400, 650, 650, 750, 1160]);
+
+    const [nakuru] = await banded.coverage({ origin_zone_id: "ZONE_NBI_CBD_01", destination_town: "Nakuru" });
+    expect(nakuru?.from_cost_kes).toBe(350);
+  });
+
   it("creates a provider-side booking reference", async () => {
     const result = await adapter.book({
       quote_id: "qt_b1a56ce02d7345f398ee2c04",

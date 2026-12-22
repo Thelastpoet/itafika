@@ -1,5 +1,8 @@
 export type FieldErrors<T extends string> = Partial<Record<T, string>>;
 
+/** The weight choice for a price with no limit. Blank means nothing was chosen. */
+export const NO_LIMIT = "none";
+
 export interface RateFormValues {
   provider_id: string;
   origin_zone_id: string;
@@ -124,7 +127,7 @@ export function validateRateForm(values: RateFormValues): FieldErrors<keyof Rate
 
   if (!nonEmpty(values.est_time)) errors.est_time = "Say how long it takes.";
 
-  if (nonEmpty(values.max_weight_kg)) {
+  if (nonEmpty(values.max_weight_kg) && values.max_weight_kg !== NO_LIMIT) {
     const maxWeight = parseFloatValue(values.max_weight_kg);
     if (maxWeight === null || maxWeight <= 0) errors.max_weight_kg = "Enter a number above 0, or leave it blank.";
   }

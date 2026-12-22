@@ -46,6 +46,7 @@ beforeAll(async () => {
     env.itafika.prepare("INSERT OR IGNORE INTO zones (id, name, type, town, county) VALUES (?,?,?,?,?)").bind("ZONE_MOD_NEW", "Moderation Test Stage", "stage", "Moderation", "Test"),
     env.itafika.prepare("INSERT OR IGNORE INTO zones (id, name, type, town, county) VALUES (?,?,?,?,?)").bind("ZONE_MOD_FRESH", "Moderation Fresh Stage", "stage", "Moderation", "Test"),
     env.itafika.prepare("INSERT OR IGNORE INTO zones (id, name, type, town, county) VALUES (?,?,?,?,?)").bind("ZONE_MOD_TWICE", "Moderation Twice Stage", "stage", "Moderation", "Test"),
+    env.itafika.prepare("INSERT OR IGNORE INTO zones (id, name, type, town, county) VALUES (?,?,?,?,?)").bind("ZONE_MOD_BANDS", "Moderation Bands Stage", "stage", "Moderation", "Test"),
     env.itafika.prepare("INSERT OR IGNORE INTO modes (id, label, description, source) VALUES (?,?,?,?)").bind("matatu_sacco", "Matatu SACCO", "Shared-taxi SACCO parcel desk.", "seed"),
     env.itafika.prepare("INSERT OR IGNORE INTO providers (id, name, type, reliability_score) VALUES (?,?,?,?)").bind("mololine", "Mololine Sacco", "matatu_sacco", 0.98),
   ]);
@@ -94,7 +95,7 @@ describe("approveSubmission", () => {
     expect(log).not.toBeNull();
     expect(log!.before).toBeNull();
     expect(log!.changed_by).toBe("moderator-1");
-    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH");
+    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH|20");
     expect(JSON.parse(log!.after).base_cost_kes).toBe(550);
   });
 
@@ -124,6 +125,40 @@ describe("approveSubmission", () => {
     expect(log!.before).not.toBeNull();
     expect(JSON.parse(log!.before!).base_cost_kes).toBe(600);
     expect(JSON.parse(log!.after).base_cost_kes).toBe(650);
+  });
+
+  it("keeps one price for each weight band, including the one with no limit", async () => {
+    const send = async (operation: "create" | "update", max_weight_kg: number | null, base_cost_kes: number) => {
+      const created = await createSubmission(
+        env.itafika,
+        { ...ratesSubmission({ destination_zone_id: "ZONE_MOD_BANDS", max_weight_kg, base_cost_kes }), operation },
+        NOW,
+      );
+      const result = await approveSubmission(env.itafika, created!.id, "moderator-1", null, NOW);
+      return result.ok ? "ok" : result.reason;
+    };
+    expect(await send("create", 7, 350)).toBe("ok");
+    expect(await send("create", 10, 400)).toBe("ok");
+    expect(await send("create", null, 900)).toBe("ok");
+    expect(await send("create", 10, 1)).toBe("row_exists");
+    expect(await send("create", null, 1)).toBe("row_exists");
+    expect(await send("update", 15, 1)).toBe("row_missing");
+    expect(await send("update", null, 950)).toBe("ok");
+
+    const { results } = await env.itafika
+      .prepare("SELECT max_weight_kg, base_cost_kes FROM rates WHERE destination_zone_id = 'ZONE_MOD_BANDS' ORDER BY base_cost_kes")
+      .all();
+    expect(results).toEqual([
+      { max_weight_kg: 7, base_cost_kes: 350 },
+      { max_weight_kg: 10, base_cost_kes: 400 },
+      { max_weight_kg: null, base_cost_kes: 950 },
+    ]);
+    // The database itself refuses a second price for the same band.
+    await expect(
+      env.itafika
+        .prepare("INSERT INTO rates (provider_id, origin_zone_id, destination_zone_id, base_cost_kes, cost_per_kg_kes, est_time, source) VALUES ('mololine', 'ZONE_NBI_CBD_01', 'ZONE_MOD_BANDS', 1, 0, 'x', 'x')")
+        .run(),
+    ).rejects.toThrow(/UNIQUE/);
   });
 
   it("refuses to approve a submission twice", async () => {

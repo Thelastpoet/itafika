@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { estimateCostKes, rateAppliesToWeight } from "@itafika/core";
+import { estimateCostKes, isLighterBand, rateAppliesToWeight } from "@itafika/core";
 import type { CollectionPoint, Rate, Zone } from "@itafika/core";
 import type {
   BookingOrder,
@@ -10,6 +10,13 @@ import type {
   ProviderQuote,
   StaticAdapterOptions,
 } from "./types.js";
+
+/** Keeps the lightest weight band of each route, so a parcel never gets a heavier band's price (ADR 0034). */
+function lightestBands(rates: readonly Rate[]): Rate[] {
+  const isSameRoute = (a: Rate, b: Rate) =>
+    a.origin_zone_id === b.origin_zone_id && a.destination_zone_id === b.destination_zone_id;
+  return rates.filter((rate) => !rates.some((other) => isSameRoute(rate, other) && isLighterBand(other, rate)));
+}
 
 export class StaticRateAdapter implements LogisticsProviderInterface {
   readonly info;
@@ -36,27 +43,26 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
   }
 
   async quote(request: Parameters<LogisticsProviderInterface["quote"]>[0]): Promise<ProviderQuote | null> {
-    const candidates = this.#rates
-      .filter(
-        (rate) =>
-          this.#startsFrom(rate, request.origin_zone_id) &&
-          rate.destination_zone_id === request.destination_zone_id &&
-          rateAppliesToWeight(rate, request.package_weight_kg),
-      )
-      .map((rate): ProviderQuote => {
-        const quote: ProviderQuote = {
-          estimated_cost_kes: estimateCostKes(rate, request.package_weight_kg),
-          estimated_time: rate.est_time,
-          collection_type: rate.collection_type,
-        };
-        if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
-        if (this.#zonesById.has(rate.origin_zone_id)) quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);
-        // For office pickup the collection point is the route's destination zone.
-        if (rate.collection_type === "office_pickup") {
-          quote.collection_point = this.#collectionPoint(rate.destination_zone_id);
-        }
-        return quote;
-      });
+    const serving = this.#rates.filter(
+      (rate) =>
+        this.#startsFrom(rate, request.origin_zone_id) &&
+        rate.destination_zone_id === request.destination_zone_id &&
+        rateAppliesToWeight(rate, request.package_weight_kg),
+    );
+    const candidates = lightestBands(serving).map((rate): ProviderQuote => {
+      const quote: ProviderQuote = {
+        estimated_cost_kes: estimateCostKes(rate, request.package_weight_kg),
+        estimated_time: rate.est_time,
+        collection_type: rate.collection_type,
+      };
+      if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
+      if (this.#zonesById.has(rate.origin_zone_id)) quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);
+      // For office pickup the collection point is the route's destination zone.
+      if (rate.collection_type === "office_pickup") {
+        quote.collection_point = this.#collectionPoint(rate.destination_zone_id);
+      }
+      return quote;
+    });
 
     if (candidates.length === 0) return null;
 
@@ -75,9 +81,12 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
   async coverage(query: CoverageQuery): Promise<ProviderCoverage[]> {
     // Group the routes this provider runs into the town by handover type.
     const byType = new Map<ProviderCoverage["collection_type"], { zones: Set<string>; from: number }>();
-    for (const rate of this.#rates) {
-      if (!this.#startsFrom(rate, query.origin_zone_id)) continue;
-      if (this.#zonesById.get(rate.destination_zone_id)?.town !== query.destination_town) continue;
+    const serving = this.#rates.filter(
+      (rate) =>
+        this.#startsFrom(rate, query.origin_zone_id) &&
+        this.#zonesById.get(rate.destination_zone_id)?.town === query.destination_town,
+    );
+    for (const rate of lightestBands(serving)) {
       const group = byType.get(rate.collection_type) ?? { zones: new Set<string>(), from: Infinity };
       group.zones.add(rate.destination_zone_id);
       group.from = Math.min(group.from, rate.base_cost_kes);

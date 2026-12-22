@@ -1,5 +1,5 @@
 export * from "./types.js";
-export { estimateCostKes, rateAppliesToWeight } from "./quote.js";
+export { estimateCostKes, isLighterBand, rateAppliesToWeight } from "./quote.js";
 export {
   PHYSICAL_TRACKING_STATUSES,
   TRACKING_STATUS_FLOW,

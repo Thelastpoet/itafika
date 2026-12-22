@@ -136,7 +136,7 @@ for (const [index, row] of rates.entries()) {
   if (row.origin_zone_id && !zoneIds.has(row.origin_zone_id)) errors.push(`${context}: unknown origin_zone_id "${row.origin_zone_id}"`);
   if (row.destination_zone_id && !zoneIds.has(row.destination_zone_id)) errors.push(`${context}: unknown destination_zone_id "${row.destination_zone_id}"`);
 
-  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}`;
+  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}:${Number(row.max_weight_kg)}`;
   if (rateKeys.has(key)) errors.push(`${context}: duplicate rate for ${key}`);
   rateKeys.add(key);
 

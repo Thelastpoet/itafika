@@ -53,10 +53,10 @@ export function getNames(): Promise<ListedNames> {
   return fetchJson<ListedNames>("/v1/names");
 }
 
-/** The price already listed for a transporter on a route, or null. */
-export async function getListedPrice(providerId: string, originZoneId: string, destinationZoneId: string): Promise<ListedPrice | null> {
+/** A transporter's prices on a route, lightest parcels first. */
+export async function getListedPrices(providerId: string, originZoneId: string, destinationZoneId: string): Promise<ListedPrice[]> {
   const query = new URLSearchParams({ provider_id: providerId, origin_zone_id: originZoneId, destination_zone_id: destinationZoneId });
-  return (await fetchJson<{ price: ListedPrice | null }>(`/v1/listed-price?${query}`)).price;
+  return (await fetchJson<{ prices: ListedPrice[] }>(`/v1/listed-price?${query}`)).prices;
 }
 
 export function createSubmission(input: SubmissionCreateRequest): Promise<Submission> {

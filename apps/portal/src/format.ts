@@ -16,7 +16,12 @@ export function providerName(reference: { providers: readonly ProviderRow[] }, i
 }
 
 export function priceText(base: number, perKg: number): string {
+  if (base === 0 && perKg) return `KES ${perKg} per kg`;
   return `KES ${base.toLocaleString("en-KE")}${perKg ? ` + ${perKg} per kg` : ""}`;
+}
+
+export function weightText(maxWeightKg: number | null): string {
+  return maxWeightKg === null ? "no weight limit" : `up to ${maxWeightKg} kg`;
 }
 
 /** Towns for a trip between towns, place names for one inside a town. */

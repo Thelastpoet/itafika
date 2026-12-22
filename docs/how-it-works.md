@@ -23,6 +23,9 @@ The website forwards the contribution pages to the Worker, so visitors stay on o
 4. The options come back with the cheapest first. Each one is saved for 24 hours so that it can
    be booked.
 
+A route can have a price for each weight, such as up to 7 kg and up to 10 kg. The parcel gets the
+lowest limit that takes it.
+
 The price is the base cost plus the cost per kilogram, with the weight rounded up to a whole
 kilogram and the total rounded to the nearest KES 10.
 

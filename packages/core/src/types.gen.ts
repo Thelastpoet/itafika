@@ -219,8 +219,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Look up one transporter's listed price on one route */
-        get: operations["getListedPrice"];
+        /** Look up one transporter's listed prices on one route */
+        get: operations["getListedPrices"];
         put?: never;
         post?: never;
         delete?: never;
@@ -755,6 +755,8 @@ export interface components {
         ListedPrice: {
             base_cost_kes: number;
             cost_per_kg_kes: number;
+            /** @description The heaviest parcel at this price. Null means no limit. */
+            max_weight_kg: number | null;
         };
         ListedNames: {
             zones: {
@@ -1375,7 +1377,7 @@ export interface operations {
             };
         };
     };
-    getListedPrice: {
+    getListedPrices: {
         parameters: {
             query: {
                 provider_id: string;
@@ -1388,14 +1390,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The listed price, or null when none is listed. */
+            /** @description One price for each weight band, lightest first. Empty when none is listed (ADR 0034). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        price: components["schemas"]["ListedPrice"] | null;
+                        prices: components["schemas"]["ListedPrice"][];
                     };
                 };
             };

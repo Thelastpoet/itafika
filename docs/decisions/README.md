@@ -38,6 +38,7 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0031](0031-prices-start-from-a-town.md) | A price counts for the whole town it starts in | Accepted |
 | [0032](0032-quotes-name-the-drop-off-place.md) | A quote says where to take the parcel | Accepted |
 | [0033](0033-tracking-updates-need-a-key.md) | Tracking updates need a key from the booking | Accepted |
+| [0034](0034-a-price-for-each-weight.md) | A route can have a price for each weight | Accepted |
 
 There is no 0005.
 
