@@ -1,8 +1,12 @@
 import type { ProviderAccount } from "@itafika/core";
 
-import { bearerToken } from "./auth.js";
-
 export type { ProviderAccount } from "@itafika/core";
+
+function bearerToken(request: Request): string | null {
+  const header = request.headers.get("authorization");
+  if (!header?.startsWith("Bearer ")) return null;
+  return header.slice("Bearer ".length).trim() || null;
+}
 
 /** Only this hash is stored, never the token itself. */
 export async function providerTokenHash(value: string): Promise<string> {

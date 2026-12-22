@@ -72,21 +72,6 @@ export function Button({
   return <button className={classNames("button", `button-${kind}`)} type={type} {...props} />;
 }
 
-const STATUS_TONES: Record<string, "success" | "danger" | "warning"> = {
-  approved: "success",
-  accepted: "success",
-  delivered: "success",
-  rejected: "danger",
-  expired: "danger",
-  delivery_cancelled: "danger",
-  pending: "warning",
-  booking_requested: "warning",
-};
-
-export function Status({ status, children }: { status: string; children: React.ReactNode }) {
-  return <span className={classNames("status", STATUS_TONES[status] && `status-${STATUS_TONES[status]}`)}>{children}</span>;
-}
-
 interface FieldProps {
   label: string;
   error?: string;
@@ -129,14 +114,6 @@ export function TextField({ label, error, hint, ...props }: FieldProps & React.I
   );
 }
 
-export function SelectField({ label, error, hint, ...props }: FieldProps & React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <Field label={label} error={error} hint={hint}>
-      {(control) => <select className="input" {...props} {...control} />}
-    </Field>
-  );
-}
-
 export function TextAreaField({ label, error, hint, ...props }: FieldProps & React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <Field label={label} error={error} hint={hint}>
@@ -148,7 +125,6 @@ export function TextAreaField({ label, error, hint, ...props }: FieldProps & Rea
 /** The choice that means "not listed, let me add it". */
 export const NEW = "__new__";
 
-/** Choices to tap. A list longer than `preview` gets a search box, so it stays usable as the data grows. */
 /**
  * Short answers sit side by side. With `searchFor`, the options are a list that may grow to
  * hundreds: it shows a few, searches the rest, and folds down to the answer once one is
@@ -346,19 +322,6 @@ export function Form({
     >
       {children}
     </form>
-  );
-}
-
-export function Details({ items }: { items: Array<[label: string, value: React.ReactNode]> }) {
-  return (
-    <dl className="details">
-      {items.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

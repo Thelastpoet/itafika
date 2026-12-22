@@ -11,10 +11,18 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	// The Cloudflare Access application in front of /review (ADR 0029). Set with
+	// `wrangler secret put`, because each deployment has its own.
 	"secrets": {
 		"required": [
-			"MODERATOR_TOKENS"
+			"ACCESS_TEAM_DOMAIN",
+			"ACCESS_AUD"
 		]
+	},
+	"vars": {
+		// The public website. It shows the contribution pages, so the Worker's own address sends
+		// people there. Leave it empty to show the pages at the Worker's address.
+		"PUBLIC_SITE_URL": "https://itafika-tuu.pages.dev"
 	},
 	"triggers": {
 		"crons": [
@@ -26,7 +34,12 @@
 		"binding": "ASSETS",
 		"not_found_handling": "single-page-application",
 		"run_worker_first": [
-			"/v1/*"
+			"/v1/*",
+			"/review",
+			"/review/*",
+			"/",
+			"/contribute",
+			"/contribute/*"
 		]
 	},
 	// Public submissions need no sign-in. Many phones share one address on Kenyan mobile

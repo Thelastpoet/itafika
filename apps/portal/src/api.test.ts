@@ -1,29 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAuthorizedInit, friendlyError } from "./api.js";
-
-describe("buildAuthorizedInit", () => {
-  it("adds bearer auth and JSON content type when a body is present", () => {
-    const init = buildAuthorizedInit("token-123", {
-      method: "POST",
-      body: JSON.stringify({ hello: "world" }),
-    });
-
-    expect(init.headers).toBeInstanceOf(Headers);
-    expect((init.headers as Headers).get("authorization")).toBe("Bearer token-123");
-    expect((init.headers as Headers).get("content-type")).toBe("application/json");
-  });
-
-  it("preserves an explicit content type", () => {
-    const init = buildAuthorizedInit("token-123", {
-      headers: { "content-type": "text/plain" },
-      body: "raw",
-    });
-
-    expect((init.headers as Headers).get("authorization")).toBe("Bearer token-123");
-    expect((init.headers as Headers).get("content-type")).toBe("text/plain");
-  });
-});
+import { friendlyError } from "./api.js";
 
 describe("friendlyError", () => {
   it("maps a known error code to friendly copy", () => {
@@ -41,7 +18,7 @@ describe("friendlyError", () => {
   });
 
   it("uses a status-based message when the body is not JSON", () => {
-    expect(friendlyError(401, "<html>")).toContain("token isn't valid");
+    expect(friendlyError(401, "<html>")).toContain("sign-in has ended");
     expect(friendlyError(500, "")).toBe("Something went wrong. Please try again.");
   });
 });

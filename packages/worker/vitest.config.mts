@@ -12,7 +12,9 @@ export default defineConfig({
 			miniflare: {
 				bindings: {
 					TEST_MIGRATIONS: await readD1Migrations(fileURLToPath(new URL("migrations", import.meta.url))),
-					MODERATOR_TOKENS: JSON.stringify({ "test-moderator-token": "moderator-1" }),
+					ACCESS_TEAM_DOMAIN: "https://team.example.com",
+					ACCESS_AUD: "review-app",
+					PUBLIC_SITE_URL: "https://site.example.com",
 				},
 			},
 		})),

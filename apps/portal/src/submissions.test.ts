@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeSubmission, safeLink } from "./format.js";
+import { safeLink } from "./format.js";
 import { countyOf, findProvider, findZone, rateDraft, zonesByUse } from "./submissions.js";
 
 const values = {
@@ -83,11 +83,5 @@ describe("safeLink", () => {
     expect(safeLink("javascript:alert(1)")).toBeNull();
     expect(safeLink("not a url")).toBeNull();
     expect(safeLink(null)).toBeNull();
-  });
-});
-
-describe("describeSubmission", () => {
-  it("does not print undefined once the details are removed", () => {
-    expect(describeSubmission({ target: "rates", payload: { redacted: true } } as never, null)).toBe("Details removed");
   });
 });

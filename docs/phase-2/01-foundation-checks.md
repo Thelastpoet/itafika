@@ -1,5 +1,7 @@
 # 01 - Foundation Checks
 
+> Reviewing has since moved to `/review`, behind Cloudflare Access ([ADR 0029](../decisions/0029-review-behind-cloudflare-access.md)). `MODERATOR_TOKENS` is no longer used.
+
 Purpose: make the existing worker and tests green before Phase 2 feature work.
 
 ## Files
