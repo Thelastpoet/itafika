@@ -63,18 +63,19 @@ const chosen = quotes[0];
 console.log(`\nCustomer picks: ${chosen.provider_name}\n`);
 
 // Step 3 — book the chosen quote. A quote_id is single-use and expires after 24h,
-// so book it once, soon after the customer commits.
+// so book it once, soon after the customer commits. Send your own order reference;
+// customer names, phone numbers and addresses stay in your shop.
 const delivery = await call("POST", "/v1/deliveries", {
   quote_id: chosen.quote_id,
-  sender: { name: "Asha Mwangi", phone: "+254712345678" },
-  recipient: { name: "John Otieno", phone: "+254723456789" },
-  package_description: "Sealed apparel box, 2kg",
+  shop_order_ref: "ORDER-12345",
+  // Optional: a page on your shop where the provider sees what you choose to share.
+  shop_handoff_url: "https://shop.example.com/delivery-handoff/ORDER-12345",
 });
 
 console.log(`Booked. Tracking ID: ${delivery.tracking_id} (status: ${delivery.status})\n`);
 
 // Step 4 — track. Poll this to show the customer where the parcel is. Status is one
-// of the five universal values; history is the ordered event log.
+// of the universal values; history is the ordered event log.
 const tracking = await call("GET", `/v1/deliveries/${delivery.tracking_id}/track`);
 console.log("Tracking:");
 console.log(`  current: ${tracking.status}`);
