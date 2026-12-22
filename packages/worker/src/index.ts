@@ -11,7 +11,7 @@ import {
   type ZoneType,
 } from "@itafika/core";
 
-import { authenticateModerator } from "./auth.js";
+import { reviewerEmail } from "./access.js";
 import {
   appendTrackingEvent,
   hasPendingProviderTask,
@@ -126,12 +126,6 @@ function requireOneOf<T extends string>(value: unknown, allowed: readonly T[], f
 function readFilter<T extends string>(url: URL, name: string, allowed: readonly T[]): T | undefined {
   const value = url.searchParams.get(name);
   return value ? requireOneOf(value, allowed, name) : undefined;
-}
-
-async function asModerator(request: Request, env: Env, handler: (moderator: string) => Promise<Response>): Promise<Response> {
-  const moderator = authenticateModerator(env, request);
-  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
-  return await handler(moderator);
 }
 
 async function asProvider(
@@ -304,23 +298,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         },
       });
     case "/v1/submissions":
-      return await route(method, {
-        GET: () =>
-          asModerator(request, env, async () => {
-            const status = readFilter(url, "status", SUBMISSION_STATUSES);
-            const target = readFilter(url, "target", SUBMISSION_TARGETS);
-            return json({ submissions: await listSubmissions(db, status, target, limit) });
-          }),
-        POST: () => handleCreateSubmission(request, env),
-      });
-    case "/v1/change-log":
-      return await route(method, {
-        GET: () =>
-          asModerator(request, env, async () => {
-            const target = readFilter(url, "target", SUBMISSION_TARGETS);
-            return json({ changes: await listChangeLog(db, { target, row_key: query("row_key"), limit }) });
-          }),
-      });
+      return await route(method, { POST: () => handleCreateSubmission(request, env) });
     case "/v1/provider/me":
       return await route(method, { GET: () => asProvider(request, env, async (account) => json({ account })) });
     case "/v1/provider/submissions":
@@ -338,7 +316,6 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   const [, , collection, id, action, extra] = url.pathname.split("/").map(decodeURIComponent);
-  if (collection === "submissions" && id && extra === undefined) return await handleSubmission(request, env, id, action);
   if (collection === "deliveries" && id && extra === undefined) return await handleDelivery(request, env, id, action);
 
   const booking = url.pathname.match(/^\/v1\/provider\/bookings\/([^/]+)(?:\/(accept|reject|events))?$/);
@@ -347,38 +324,89 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   return fail("not_found", "Unknown API path", 404);
 }
 
-async function handleSubmission(request: Request, env: Env, id: string, action: string | undefined): Promise<Response> {
-  const db = env.itafika;
-  const now = new Date().toISOString();
+/**
+ * The private review page and its actions (ADR 0029). Everything here is under /review, so one
+ * Cloudflare Access rule covers it, and nothing runs until the reviewer's token is checked.
+ */
+async function handleReview(request: Request, env: Env, url: URL): Promise<Response> {
+  const reviewer = await reviewerEmail(request, env);
+  if (!reviewer) return fail("unauthorized", "sign in through Cloudflare Access to review suggestions", 401);
+  // The browser sends the Access cookie by itself, so another site must not be able to post here.
+  if (request.method === "POST" && request.headers.get("origin") !== url.origin) {
+    return fail("forbidden", "reviews can only be sent from the review page", 403);
+  }
 
-  if (action === undefined) {
-    return await route(request.method, {
-      GET: () =>
-        asModerator(request, env, async () => {
+  const [, , collection, id, action, extra] = url.pathname.split("/").map(decodeURIComponent);
+  const response = !collection
+    ? await route(request.method, {
+        // A new request, so a browser cannot be answered with "not modified" from an older page.
+        GET: async () => new Response((await env.ASSETS.fetch(new URL("/", url))).body, { headers: { "content-type": "text/html; charset=utf-8" } }),
+      })
+    : extra !== undefined
+      ? fail("not_found", "Unknown review path", 404)
+      : await handleReviewData(request, env, url, reviewer, collection, id, action);
+  response.headers.set("cache-control", "no-store");
+  response.headers.set("content-security-policy", "frame-ancestors 'none'");
+  return response;
+}
+
+async function handleReviewData(
+  request: Request,
+  env: Env,
+  url: URL,
+  reviewer: string,
+  collection: string,
+  id: string | undefined,
+  action: string | undefined,
+): Promise<Response> {
+  const db = env.itafika;
+  const { method } = request;
+  const now = new Date().toISOString();
+  const limit = clampLimit(url.searchParams.get("limit"));
+
+  if (collection === "change-log" && !id) {
+    return await route(method, {
+      GET: async () => {
+        const target = readFilter(url, "target", SUBMISSION_TARGETS);
+        return json({ changes: await listChangeLog(db, { target, row_key: url.searchParams.get("row_key") || undefined, limit }) });
+      },
+    });
+  }
+  if (collection !== "submissions") return fail("not_found", "Unknown review path", 404);
+  if (!id) {
+    return await route(method, {
+      GET: async () => {
+        const status = readFilter(url, "status", SUBMISSION_STATUSES);
+        const target = readFilter(url, "target", SUBMISSION_TARGETS);
+        return json({ submissions: await listSubmissions(db, status, target, limit) });
+      },
+    });
+  }
+  switch (action) {
+    case undefined:
+      return await route(method, {
+        GET: async () => {
           const detail = await getSubmissionDetails(db, id);
           return detail ? json(detail) : fail("not_found", "Unknown submission", 404);
-        }),
-    });
-  }
-  if (action === "approve") {
-    return await route(request.method, {
-      POST: () =>
-        asModerator(request, env, async (moderator) => {
+        },
+      });
+    case "approve":
+      return await route(method, {
+        POST: async () => {
           const note = readOptionalNote(await readBody(request, { optional: true }));
-          return reviewResponse(await approveSubmission(db, id, moderator, note ?? null, now));
-        }),
-    });
-  }
-  if (action === "reject") {
-    return await route(request.method, {
-      POST: () =>
-        asModerator(request, env, async (moderator) => {
+          return reviewResponse(await approveSubmission(db, id, reviewer, note ?? null, now));
+        },
+      });
+    case "reject":
+      return await route(method, {
+        POST: async () => {
           const note = requireText((await readBody(request)).note, "note", NOTE_MAX_LENGTH);
-          return reviewResponse(await rejectSubmission(db, id, moderator, note, now));
-        }),
-    });
+          return reviewResponse(await rejectSubmission(db, id, reviewer, note, now));
+        },
+      });
+    default:
+      return fail("not_found", "Unknown review path", 404);
   }
-  return fail("not_found", "Unknown API path", 404);
 }
 
 async function handleDelivery(request: Request, env: Env, trackingId: string, action: string | undefined): Promise<Response> {
@@ -452,9 +480,11 @@ async function handleProviderBooking(request: Request, env: Env, id: string, act
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname !== "/v1" && !url.pathname.startsWith("/v1/")) return await env.ASSETS.fetch(request);
+    const isUnder = (path: string) => url.pathname === path || url.pathname.startsWith(`${path}/`);
 
     try {
+      if (isUnder("/review")) return await handleReview(request, env, url);
+      if (!isUnder("/v1")) return await env.ASSETS.fetch(request);
       return await handleApi(request, env, url);
     } catch (error) {
       if (error instanceof InvalidRequest) return fail("invalid_request", error.message, 400);

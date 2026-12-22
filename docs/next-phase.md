@@ -23,11 +23,11 @@ Our dataset is the most important part of the project. Today, some of the data i
   - Use D1 freshness records and the change log to flag stale town data; moderators refresh stale rates through the online moderation flow described in the Phase 2 implementation handoff.
 
 ### 2. Invite the First Providers
-The portal, moderation queue and provider bookings are built (see [`docs/phase-2/README.md`](phase-2/README.md)). Next is putting them in front of people.
+The contribution pages, the review page and the provider booking API are built (see [`docs/phase-2/README.md`](phase-2/README.md)). Next is putting them in front of people.
 
 - **Tasks:**
   - Complete the customer-data checks in [`docs/release-checklist.md`](release-checklist.md).
-  - Give one or two SACCO parcel desks a provider account, and watch a real booking go through.
+  - Build private booking links (ADR 0028), send one to a SACCO parcel desk, and watch a real booking go through.
 
 ---
 

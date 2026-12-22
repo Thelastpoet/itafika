@@ -5,7 +5,7 @@ import type { SubmissionCreateRequest } from "@itafika/core";
 import { createSubmission } from "./api.js";
 import { mostUsedFirst } from "./choices.js";
 import type { Option } from "./choices.js";
-import { providerName, zoneName } from "./format.js";
+import { priceText, providerName, routeText, zoneName } from "./format.js";
 import { EMPTY_ZONE, PlaceField, ZoneFields } from "./places.js";
 import { GENERAL_SOURCES, PRICE_SOURCES, joinSource, monthOptions, sourceFollowUp, splitSource } from "./source.js";
 import { findMode, findProvider, findRate, findZone, modeDraft, providerDraft, rateDraft, zoneDraft, zonesByUse } from "./submissions.js";
@@ -188,7 +188,7 @@ const WEIGHT_OPTIONS: Option[] = [
 
 export type PriceValues = Omit<RateFormValues, "provider_id" | "origin_zone_id" | "destination_zone_id">;
 
-export const EMPTY_PRICE: PriceValues = {
+const EMPTY_PRICE: PriceValues = {
   base_cost_kes: "",
   cost_per_kg_kes: "0",
   est_time: "",
@@ -197,7 +197,7 @@ export const EMPTY_PRICE: PriceValues = {
   source: "",
 };
 
-export function PriceFields({ values, onChange, errors }: { values: PriceValues; onChange: (values: PriceValues) => void; errors: Errors }) {
+function PriceFields({ values, onChange, errors }: { values: PriceValues; onChange: (values: PriceValues) => void; errors: Errors }) {
   const set = (change: Partial<PriceValues>) => onChange({ ...values, ...change });
   const perKg = values.cost_per_kg_kes !== "0";
   return (
@@ -263,24 +263,13 @@ export function PriceFields({ values, onChange, errors }: { values: PriceValues;
   );
 }
 
-export function CurrentPrice({ rate }: { rate: RateRow | undefined }) {
+function CurrentPrice({ rate }: { rate: RateRow | undefined }) {
   if (!rate) return null;
   return (
     <Banner>
       This route is listed at {priceText(rate.base_cost_kes, rate.cost_per_kg_kes)}. What you send will replace it once approved.
     </Banner>
   );
-}
-
-function priceText(base: number, perKg: number): string {
-  return `KES ${base.toLocaleString("en-KE")}${perKg ? ` + ${perKg} per kg` : ""}`;
-}
-
-/** Towns for a trip between towns, place names for one inside a town. */
-function routeText(from: { name: string; town: string }, to: { name: string; town: string }): string {
-  const start = from.town.trim();
-  const end = to.town.trim();
-  return start && start === end ? `${from.name} to ${to.name}` : `${start || "…"} to ${end || "…"}`;
 }
 
 /** A listed price between the two busiest towns, to show what one looks like. */

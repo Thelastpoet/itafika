@@ -36,7 +36,7 @@ Work in this order unless a PR is explicitly scoped to docs only.
 - Update docs in the same PR as behavior changes.
 - Public export contains reference data only.
 - Keep customer/order/contact data in the shop-owned system; use shop references and handoff URLs for orchestration.
-- Provider portal scope stays within route/rate submission, booking review, accept/reject, and tracking update.
+- Provider API scope stays within route/rate submission, booking review, accept/reject, and tracking update.
 - Use `pnpm add` for dependency changes so `pnpm-lock.yaml` stays tool-generated.
 
 ## Progress Tracking

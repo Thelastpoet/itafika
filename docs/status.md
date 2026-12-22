@@ -22,7 +22,7 @@ Phase 1 and the Phase 2 code are in place:
 - **Testing:** Automated tests to ensure everything works as expected.
 - **Live API:** A version of the API you can try right now.
 - **Shop example:** A simple example of an online shop using Itafika.
-- **Portal:** Pages to suggest data, review suggestions, and let providers answer bookings.
+- **Portal:** Public pages to suggest data, which need no account, and one private page to review suggestions (ADR 0028).
 
 ## What the API can do today
 
@@ -46,14 +46,14 @@ Current behavior is simple:
 - You can only book a quote once.
 - Tracking uses one status flow across providers.
 - Shops keep customer, order and contact data. Itafika stores only the shop's order reference and optional handoff link (ADR 0025); contact fields sent with a booking are ignored.
-- A provider with a portal account has 24 hours to answer a booking. A booking with any other provider stays requested until the shop records the answer.
+- A provider with an API token has 24 hours to answer a booking. A booking with any other provider stays requested until the shop records the answer.
 
 ## What is still being improved
 
 Some parts of the project are just starting out:
 
 - **Price freshness:** Prices come from the community-maintained dataset. Keeping them fresh is community work: checking prices, updating them, and recording a source for every one.
-- **Tracking updates:** Tracking works through booking events, manual updates, and updates from providers in the portal. Anyone with a tracking ID can add a manual update, because that route has no sign-in yet (ADR 0012).
+- **Tracking updates:** Tracking works through booking events, manual updates, and updates from providers through the API. Anyone with a tracking ID can add a manual update, because that route has no sign-in yet (ADR 0012).
 - **Data coverage:** Prices so far come from the lists that Posta, Easy Coach and ParcelGrid publish, and cover only their lightest weight band. Most licensed transporters are listed without a price.
 
 ## What is planned for the future
@@ -77,7 +77,7 @@ If you want to run it on your own computer or deploy it yourself, see [`docs/dep
 Now we are focused on:
 
 - **Adding more data:** Replacing test prices with real ones and adding more towns.
-- **Inviting providers:** Giving the first providers access to the portal.
+- **Booking links:** A private link for each booking, so a provider can answer it without an account (ADR 0028).
 
 ## How to contribute
 

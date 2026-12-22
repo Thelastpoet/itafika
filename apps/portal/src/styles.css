@@ -180,18 +180,13 @@ main .wrap {
   padding-block: 44px 80px;
 }
 
-main.staff .wrap > * + * {
-  margin-top: 28px;
+/* The review page: one readable column */
+main.review .wrap > * {
+  max-width: 820px;
 }
 
-main.staff form:not(.filters) {
-  max-width: 44rem;
-}
-
-.sign-in {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 28px;
+main.review .wrap > * + * {
+  margin-top: 20px;
 }
 
 main.public {
@@ -326,14 +321,12 @@ main.public .panel {
   gap: 18px 24px;
 }
 
-.ticket dt,
-.details dt {
+.ticket dt {
   font-size: 0.9375rem;
   color: var(--muted);
 }
 
-.ticket dd,
-.details dd {
+.ticket dd {
   font-weight: 700;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -344,8 +337,7 @@ main.public .panel {
 }
 
 /* Forms */
-.grid,
-.details {
+.grid {
   display: grid;
   gap: 24px 20px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -406,16 +398,6 @@ fieldset {
 
 .input:focus-visible {
   outline-offset: 0;
-}
-
-select.input {
-  appearance: none;
-  padding-right: 44px;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  background: #fff
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='m1.5 1.5 5.5 5.5 5.5-5.5' fill='none' stroke='%23161616' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat right 18px center;
 }
 
 textarea.input {
@@ -625,71 +607,119 @@ textarea.input {
   cursor: default;
 }
 
-.filters {
+/* Review page */
+.review-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: start;
-  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
 }
 
-.filters .field {
-  flex: 0 1 16rem;
-}
-
-/* Lines the button up with the inputs, below their labels. */
-.filters .button {
-  margin-top: calc(1.55em + 6px);
-}
-
-/* Data */
-.table-wrap {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
+.review-bar .input {
+  flex: 0 1 20rem;
+  min-height: 44px;
   font-size: 1rem;
 }
 
-th,
-td {
-  padding: 12px 20px 12px 0;
-  border-bottom: 1px solid var(--rule);
-  text-align: left;
-  vertical-align: top;
+.tabs {
+  display: flex;
+  gap: 8px;
 }
 
-th {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-td a {
-  font-weight: 700;
-}
-
-mark {
-  padding: 2px 8px;
+.tabs button {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid #cfcbbd;
   border-radius: var(--radius);
+  background: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.tabs [aria-pressed="true"] {
+  border-color: var(--ink);
   background: var(--yellow);
   font-weight: 700;
 }
 
-.status {
+.review-done {
   font-weight: 700;
-}
-
-.status-success {
   color: var(--success);
 }
 
-.status-warning {
-  color: var(--warning);
+.review-done:focus {
+  outline: none;
 }
 
-.status-danger {
-  color: var(--danger);
+main.review .wrap > .review-done.empty {
+  margin: 0;
+}
+
+.suggestions {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.suggestions .panel {
+  display: grid;
+  gap: 6px;
+  padding: 20px 24px;
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 20px;
+}
+
+.suggestion-head h2 {
+  font-size: 1.375rem;
+}
+
+.suggestion-head p {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.changes {
+  padding: 0;
+  font-weight: 700;
+  list-style: none;
+}
+
+.suggestions .actions {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.suggestions .actions > p {
+  flex-basis: 100%;
+  font-weight: 700;
+}
+
+.suggestions .button {
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 1rem;
+}
+
+.link {
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 
 .banner {
@@ -803,6 +833,18 @@ mark {
   .place-group {
     padding: 14px;
   }
+
+  .suggestions .panel {
+    padding: 16px;
+  }
+
+  .suggestion-head h2 {
+    font-size: 1.25rem;
+  }
+
+  .review-bar .input {
+    flex: 1 1 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -820,8 +862,7 @@ mark {
     border: 1px solid ButtonBorder;
   }
 
-  .choice [type="radio"],
-  select.input {
+  .choice [type="radio"] {
     appearance: auto;
   }
 

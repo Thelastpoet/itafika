@@ -64,8 +64,8 @@ describe("provider auth", () => {
     expect(res.status).toBe(401);
   });
 
-  it("rejects provider tokens on moderator actions", async () => {
-    const res = await SELF.fetch("https://api.itafika.dev/v1/submissions/sub_missing/approve", {
+  it("rejects provider tokens on review actions", async () => {
+    const res = await SELF.fetch("https://api.itafika.dev/review/submissions/sub_missing/approve", {
       method: "POST",
       headers: authHeaders(MOL0LINE_TOKEN),
       body: JSON.stringify({ note: "nope" }),

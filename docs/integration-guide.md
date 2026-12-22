@@ -140,7 +140,7 @@ curl https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9d
 }
 ```
 
-A provider that uses the Itafika portal has 24 hours to accept the booking; if it does not, the delivery is cancelled and you can request a new quote. Any other provider has to be asked outside Itafika. The delivery stays `booking_requested` until you record the answer with `POST /v1/deliveries/{tracking_id}/events`: send `booking_confirmed` when the provider accepts, or `delivery_cancelled` if it does not.
+A provider that uses the Itafika provider API has 24 hours to accept the booking; if it does not, the delivery is cancelled and you can request a new quote. Any other provider has to be asked outside Itafika. The delivery stays `booking_requested` until you record the answer with `POST /v1/deliveries/{tracking_id}/events`: send `booking_confirmed` when the provider accepts, or `delivery_cancelled` if it does not.
 
 Delivery state uses one universal status flow. It never moves backwards, some steps may be skipped, and a delivery can only be cancelled before pickup:
 

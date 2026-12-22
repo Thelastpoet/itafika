@@ -81,24 +81,33 @@ binding for everything else. The worker also writes reference export snapshots t
 
 ## Step 7: Give People Access
 
-Moderators sign in with a token. Set `MODERATOR_TOKENS` to a JSON object that maps each
-token to a moderator name, for example `{"<long random token>":"asha"}`. Wrangler asks for
-the value, so it never appears in your shell history:
+The public site has no accounts. The person running Itafika reviews suggestions at `/review`
+on the Worker's own address, and Cloudflare Access signs them in (ADR 0029).
 
-```bash
-pnpm --filter @itafika/worker exec wrangler secret put MODERATOR_TOKENS
-```
+1. In the Cloudflare dashboard, create a self-hosted Access application for the Worker's
+   hostname with the path `review`, and a policy that allows only the reviewers' emails.
+   Never leave the path empty: that would put the whole API behind the sign-in.
+2. Give the Worker the application's two values. `ACCESS_TEAM_DOMAIN` is
+   `https://<team name>.cloudflareaccess.com`, and `ACCESS_AUD` is the application's audience
+   (AUD) tag. Wrangler asks for each one:
 
-For local development, put the same line in `packages/worker/.dev.vars`, which Git ignores.
+   ```bash
+   pnpm --filter @itafika/worker exec wrangler secret put ACCESS_TEAM_DOMAIN
+   pnpm --filter @itafika/worker exec wrangler secret put ACCESS_AUD
+   ```
 
-Providers sign in with a token too. This creates one, shows it once, and stores only its
+Until both are set, `/review` answers `401` to everyone.
+
+A provider that has its own system can answer bookings through the `/v1/provider/*` API with
+a token. There are no pages for it (ADR 0028). This creates a token, shows it once, and stores only its
 hash. Leave out `--remote` to add it to your local database instead:
 
 ```bash
 pnpm --filter @itafika/worker provider:token --provider-id mololine --display-name "Mololine Nakuru desk" --remote
 ```
 
-From then on, bookings for that provider wait for it to accept them in the portal.
+From then on, bookings for that provider wait for it to accept them through the API, and are cancelled if it
+does not answer within 24 hours. Create a token only for a provider that will use it.
 
 ## Step 8: Test It
 

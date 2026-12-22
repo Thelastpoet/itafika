@@ -8,7 +8,7 @@ Read this before coding any Phase 2 track.
 | --- | --- |
 | Submission `create` | Must fail with `409 row_exists` when the target row already exists. |
 | Submission `update` | Must fail with `404 row_missing` when the target row does not exist. |
-| Moderator auth | Bearer token mapped to moderator id through required Worker secret `MODERATOR_TOKENS`. |
+| Moderator auth | Cloudflare Access in front of `/review`, checked again by the Worker ([ADR 0029](../decisions/0029-review-behind-cloudflare-access.md)). |
 | Provider auth | Invite-only provider bearer token. Store only SHA-256 token hashes in D1. |
 | Contributor contact | Do not collect contributor phone/email in v1. `submitted_by` is a display label only. |
 | Product boundary | Itafika is a delivery orchestration API/control plane. Shops own customer/order/contact data. Providers handle fulfillment. |

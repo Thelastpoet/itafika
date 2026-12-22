@@ -1,5 +1,7 @@
 # 02 - Moderation Backend
 
+> Reviewing has since moved to `/review`, behind Cloudflare Access ([ADR 0029](../decisions/0029-review-behind-cloudflare-access.md)). `MODERATOR_TOKENS` is no longer used.
+
 Purpose: make reference-data moderation strict, auditable, and usable by the moderator UI.
 
 ## Files

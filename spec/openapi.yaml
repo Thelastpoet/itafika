@@ -448,6 +448,39 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /v1/submissions:
+    post:
+      tags: [Moderation]
+      summary: Create a moderation submission
+      operationId: createSubmission
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmissionCreateRequest' }
+      responses:
+        '201':
+          description: Pending submission created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Submission' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: |
+            The id of the new zone is already used, or was already asked for (`id_taken`).
+            Choose another id. Sending the same zone again returns the first submission.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: Too many submissions from one address (`rate_limited`). Try again in a minute.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # Everything under /review is private: Cloudflare Access signs the reviewer in, and the
+  # Worker checks the token Access adds (ADR 0029). POST is accepted only from the same origin.
+  /review/submissions:
     get:
       tags: [Moderation]
       summary: List moderation submissions
@@ -482,38 +515,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-          description: Valid moderator credentials are required.
-    post:
-      tags: [Moderation]
-      summary: Create a moderation submission
-      operationId: createSubmission
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/SubmissionCreateRequest' }
-      responses:
-        '201':
-          description: Pending submission created.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Submission' }
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '409':
-          description: |
-            The id of the new zone is already used, or was already asked for (`id_taken`).
-            Choose another id. Sending the same zone again returns the first submission.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '429':
-          description: Too many submissions from one address (`rate_limited`). Try again in a minute.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+          description: The reviewer is not signed in through Cloudflare Access.
 
-  /v1/submissions/{id}:
+  /review/submissions/{id}:
     get:
       tags: [Moderation]
       summary: Get a submission and its current row
@@ -535,14 +539,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-          description: Valid moderator credentials are required.
+          description: The reviewer is not signed in through Cloudflare Access.
         '404':
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
           description: Unknown submission.
 
-  /v1/submissions/{id}/approve:
+  /review/submissions/{id}/approve:
     post:
       tags: [Moderation]
       summary: Approve a submission
@@ -571,7 +575,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-          description: Valid moderator credentials are required.
+          description: The reviewer is not signed in through Cloudflare Access.
         '404':
           content:
             application/json:
@@ -583,7 +587,7 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
           description: Submission already reviewed or target row state conflicts.
 
-  /v1/submissions/{id}/reject:
+  /review/submissions/{id}/reject:
     post:
       tags: [Moderation]
       summary: Reject a submission
@@ -612,7 +616,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-          description: Valid moderator credentials are required.
+          description: The reviewer is not signed in through Cloudflare Access.
         '404':
           content:
             application/json:
@@ -624,7 +628,7 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
           description: Submission already reviewed.
 
-  /v1/change-log:
+  /review/change-log:
     get:
       tags: [Moderation]
       summary: Inspect the reference-data change log
@@ -659,7 +663,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-          description: Valid moderator credentials are required.
+          description: The reviewer is not signed in through Cloudflare Access.
 
   /v1/provider/me:
     get:

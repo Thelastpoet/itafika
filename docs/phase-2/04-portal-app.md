@@ -16,7 +16,7 @@ apps/portal/
     api.ts
     router.ts
     contribute.tsx        contributor pages
-    staff.tsx             reviewer and courier pages
+    review.tsx            the private review page
     ui.tsx                shared form and table parts
     submissions.ts        builds what each form sends
 ```
@@ -84,52 +84,28 @@ Controls:
 - [x] No phone or email fields.
 - [x] Successful submit shows submission id and status.
 
-## Moderator Routes
+## Review Route
 
-- [x] `/staff/moderate`
-- [x] `/staff/moderate/submissions/:id`
-- [x] `/staff/moderate/change-log`
+ADR 0028 replaced the moderator and provider pages with one private page, and ADR 0029 put it
+behind Cloudflare Access.
 
-Rules:
-
-- [x] Prompt for moderator token.
-- [x] Store token in React memory/session state only.
-- [x] Do not store moderator token in local storage.
-- [x] Queue has status and target filters.
-- [x] Detail page shows proposed payload, current row, source, submitter, submitted time, diff, approve action, reject action.
-
-## Provider Routes
-
-- [x] `/staff/provider`
-- [x] `/staff/provider/submissions/rate`
-- [x] `/staff/provider/bookings`
-- [x] `/staff/provider/bookings/:id`
+- [x] `/review`
 
 Rules:
 
-- [x] Prompt for provider token.
-- [x] Store token in React memory/session state only.
-- [x] Do not store provider token in local storage.
-- [x] Dashboard links to rate submission and bookings.
-- [x] Booking detail has accept/reject and tracking update controls.
+- [x] Nothing on the public site links to it.
+- [x] Cloudflare Access signs the reviewer in. The page holds no code or token.
+- [x] Show each suggestion in plain words, with the listed price, other prices between the same towns, and what stops it being approved.
+- [x] Approve and reject from the list.
 
 ## API Helper
 
 `apps/portal/src/api.ts` must expose:
 
 - [x] `createSubmission(input)`
-- [x] `listSubmissions(token, filters)`
-- [x] `getSubmission(token, id)`
-- [x] `approveSubmission(token, id, note?)`
-- [x] `rejectSubmission(token, id, note)`
-- [x] `listChangeLog(token, filters)`
-- [x] `providerMe(token)`
-- [x] `providerCreateSubmission(token, input)`
-- [x] `providerListBookings(token, status?)`
-- [x] `providerGetBooking(token, id)`
-- [x] `providerAcceptBooking(token, id)`
-- [x] `providerRejectBooking(token, id, note)`
-- [x] `providerAppendTrackingEvent(token, id, input)`
+- [x] `listSubmissions(status)`
+- [x] `approveSubmission(id)`
+- [x] `rejectSubmission(id, note)`
 
 ## Tests
 

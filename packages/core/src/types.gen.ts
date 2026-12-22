@@ -238,8 +238,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List moderation submissions */
-        get: operations["listSubmissions"];
+        get?: never;
         put?: never;
         /** Create a moderation submission */
         post: operations["createSubmission"];
@@ -249,7 +248,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/submissions/{id}": {
+    "/review/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List moderation submissions */
+        get: operations["listSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/submissions/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -266,7 +282,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/submissions/{id}/approve": {
+    "/review/submissions/{id}/approve": {
         parameters: {
             query?: never;
             header?: never;
@@ -283,7 +299,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/submissions/{id}/reject": {
+    "/review/submissions/{id}/reject": {
         parameters: {
             query?: never;
             header?: never;
@@ -300,7 +316,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/change-log": {
+    "/review/change-log": {
         parameters: {
             query?: never;
             header?: never;
@@ -1304,42 +1320,6 @@ export interface operations {
             };
         };
     };
-    listSubmissions: {
-        parameters: {
-            query?: {
-                status?: components["schemas"]["SubmissionStatus"];
-                target?: components["schemas"]["SubmissionTarget"];
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Matching submissions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        submissions?: components["schemas"]["Submission"][];
-                    };
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            /** @description Valid moderator credentials are required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
     createSubmission: {
         parameters: {
             query?: never;
@@ -1386,6 +1366,42 @@ export interface operations {
             };
         };
     };
+    listSubmissions: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["SubmissionStatus"];
+                target?: components["schemas"]["SubmissionTarget"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching submissions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        submissions?: components["schemas"]["Submission"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description The reviewer is not signed in through Cloudflare Access. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getSubmission: {
         parameters: {
             query?: never;
@@ -1406,7 +1422,7 @@ export interface operations {
                     "application/json": components["schemas"]["SubmissionDetail"];
                 };
             };
-            /** @description Valid moderator credentials are required. */
+            /** @description The reviewer is not signed in through Cloudflare Access. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1451,7 +1467,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Valid moderator credentials are required. */
+            /** @description The reviewer is not signed in through Cloudflare Access. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1505,7 +1521,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Valid moderator credentials are required. */
+            /** @description The reviewer is not signed in through Cloudflare Access. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1559,7 +1575,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Valid moderator credentials are required. */
+            /** @description The reviewer is not signed in through Cloudflare Access. */
             401: {
                 headers: {
                     [name: string]: unknown;

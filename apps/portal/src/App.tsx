@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getReferenceExport } from "./api.js";
 import {
@@ -10,17 +10,9 @@ import {
   ContributeZone,
   ContributionSuccess,
 } from "./contribute.js";
-import { isStaffRoute, matchRoute, routeTitle } from "./router.js";
+import { matchRoute, routeTitle } from "./router.js";
 import type { RouteName } from "./router.js";
-import {
-  ModerateChangeLog,
-  ModerateQueue,
-  ModerateSubmission,
-  ProviderBookingDetail,
-  ProviderBookings,
-  ProviderRateSubmission,
-  StaffSignIn,
-} from "./staff.js";
+import { Review } from "./review.js";
 import { toReferenceData } from "./types.js";
 import type { PortalContext, ReferenceData, RouteProps } from "./types.js";
 import { Link, Panel, classNames, errorText } from "./ui.js";
@@ -32,27 +24,9 @@ const PAGES: Record<RouteName, React.ComponentType<RouteProps>> = {
   "contribute-provider": ContributeProvider,
   "contribute-mode": ContributeMode,
   "contribute-success": ContributionSuccess,
-  "staff-signin": StaffSignIn,
-  "moderate-queue": ModerateQueue,
-  "moderate-submission": ModerateSubmission,
-  "moderate-change-log": ModerateChangeLog,
-  "provider-rate-submission": ProviderRateSubmission,
-  "provider-bookings": ProviderBookings,
-  "provider-booking-detail": ProviderBookingDetail,
+  review: Review,
   "not-found": NotFound,
 };
-
-const PUBLIC_NAV: Array<{ to: string; label: string; routes: RouteName[] }> = [
-  { to: "/contribute/rate", label: "Add a price", routes: ["contribute-rate"] },
-];
-const MODERATOR_NAV: typeof PUBLIC_NAV = [
-  { to: "/staff/moderate", label: "Review queue", routes: ["moderate-queue", "moderate-submission"] },
-  { to: "/staff/moderate/change-log", label: "Change history", routes: ["moderate-change-log"] },
-];
-const PROVIDER_NAV: typeof PUBLIC_NAV = [
-  { to: "/staff/provider", label: "Bookings", routes: ["provider-bookings", "provider-booking-detail"] },
-  { to: "/staff/provider/submissions/rate", label: "Prices", routes: ["provider-rate-submission"] },
-];
 
 function NotFound({ context }: RouteProps) {
   return (
@@ -72,8 +46,6 @@ export default function App() {
   const [reference, setReference] = useState<ReferenceData | null>(null);
   const [referenceError, setReferenceError] = useState<string | null>(null);
   const [contributorName, setContributorName] = useState("");
-  const [moderatorToken, setModeratorToken] = useState("");
-  const [providerToken, setProviderToken] = useState("");
   const [sentItems, setSentItems] = useState<string[]>([]);
 
   useEffect(() => {
@@ -95,8 +67,8 @@ export default function App() {
     void refreshReference();
   }, [refreshReference]);
 
-  const match = useMemo(() => matchRoute(path), [path]);
-  const title = routeTitle(match.name);
+  const route = matchRoute(path);
+  const title = routeTitle(route);
 
   useEffect(() => {
     document.title = `${title} | Itafika`;
@@ -123,18 +95,13 @@ export default function App() {
     refreshReference,
     contributorName,
     setContributorName,
-    moderatorToken,
-    setModeratorToken,
-    providerToken,
-    setProviderToken,
     sentItems,
     setSentItems,
     navigate,
   };
 
-  const staff = isStaffRoute(match.name);
-  const nav = staff ? [...(moderatorToken ? MODERATOR_NAV : []), ...(providerToken ? PROVIDER_NAV : [])] : PUBLIC_NAV;
-  const Page = PAGES[match.name];
+  const reviewing = route === "review";
+  const Page = PAGES[route];
 
   return (
     <>
@@ -144,40 +111,25 @@ export default function App() {
             Itafika
           </a>
           <nav aria-label="Main">
-            {nav.map(({ to, label, routes }) => (
-              <Link key={to} to={to} navigate={navigate} current={routes.includes(match.name)}>
-                {label}
+            {reviewing ? (
+              <a href="/cdn-cgi/access/logout">Sign out</a>
+            ) : (
+              <Link to="/contribute/rate" navigate={navigate} current={route === "contribute-rate"}>
+                Add a price
               </Link>
-            ))}
-            {!staff ? (
-              <Link to="/staff" navigate={navigate}>
-                Staff sign-in
-              </Link>
-            ) : null}
-            {staff && (moderatorToken || providerToken) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setModeratorToken("");
-                  setProviderToken("");
-                  navigate("/staff");
-                }}
-              >
-                Sign out
-              </button>
-            ) : null}
+            )}
           </nav>
         </div>
       </header>
-      <main className={classNames(staff ? "staff" : "public", match.name === "contribute-home" && "home")}>
+      <main className={classNames(reviewing ? "review" : "public", route === "contribute-home" && "home")}>
         <div className="wrap">
           <h1 ref={heading} tabIndex={-1}>
             {title}
           </h1>
-          <Page key={match.name} context={context} params={match.params} />
+          <Page key={route} context={context} />
         </div>
       </main>
-      {staff ? null : (
+      {reviewing ? null : (
         <footer>
           <div className="wrap">
             <div>
