@@ -1,77 +1,54 @@
-# Engineering Principles
+# Engineering principles
 
-This document explains the rules we follow when building Itafika. Our goal is to keep the project easy to understand, easy to contribute to, and trustworthy for everyone using it.
+## The API contract comes first
 
-## 1. The Spec is the Truth
+`spec/openapi.yaml` says what the API does. Change it before the code, then run `pnpm gen:types`
+so the code is checked against it.
 
-The "Spec" (in the `spec/` folder) defines how Itafika works for the outside world.
+## Keep each part to its job
 
-- Put rules in `spec/` if they affect the API or if other developers need to follow them.
-- If a change affects how a shop interacts with Itafika, it must be in the spec.
-- Don't put "how-to-code-it" details in the spec, only "what-it-does" rules.
+| Part | Its job |
+|------|---------|
+| `spec/` | What shops, transporters and other programs can rely on |
+| `packages/core` | Price and tracking rules that more than one part uses |
+| `packages/adapters` | Getting an answer from a transporter |
+| `packages/worker` | Handling requests, storing data, limits and access |
+| `apps/portal` | The contribution and review pages |
 
-## 2. No Hidden Rules in the Code
+Changing how a price is calculated shouldn't mean changing the tracking code.
 
-Rules that change how the product works should never be buried deep in the code.
+## Put facts in the database and rules in the code
 
-- **Bad:** Hardcoding a list of favorite couriers inside a TypeScript file.
-- **Good:** Putting courier preferences in a config file or the database.
+A new town, price, transporter or type of transport is data, so adding one must never need a code
+change. The list of tracking statuses is a rule that the code depends on, so it stays in the code.
 
-If a rule affects the price, the route, provider selection, handoff state, or tracking state, it must be visible in the `spec/`, `spec/data/`, or an ADR.
+Never treat one transporter specially inside the code.
 
-## 3. Keep "What" and "How" Separate
+## Don't guess
 
-We keep different parts of the logic separate so the code stays clean:
+If something isn't known, leave it out. Return no price instead of a likely one, and don't say a
+booking is confirmed until someone has confirmed it.
 
-- **Calculation:** How we figure out the cost.
-- **Ranking:** How we decide which option to show first.
-- **Lifecycle:** How a delivery moves from provider handoff to "delivered."
+## Store as little as possible
 
-If you are changing how we calculate prices, you shouldn't have to touch the code that handles tracking updates.
+Customers' names, phone numbers and addresses stay with the shop. If a new feature seems to need
+them, find another way first.
 
-## 4. Use Data, Not Hardcoding
+## Keep it simple
 
-It's easier for everyone to review reference data than to read complex code.
+Build what is needed now. Prefer clear code to clever code, and don't add a package for something
+small.
 
-- **Prefer:** Putting names, prices, and modes in reference data tables, or seed files.
-- **Avoid:** Using "magic numbers" or fixed text strings inside the code.
+## Test what matters
 
-**The "Can I change it in a CSV?" Test:**
-If a value changes often (like a new town or a new price), it belongs in reference data (a "registry"). If changing it would break the core logic of the system (like changing the "Delivered" status), it stays in the code (a "contract").
+Test the rules people depend on: prices, statuses, who can see what, and what gets deleted. Don't
+write tests only to raise a number.
 
-## 5. Keep Clear Boundaries
+## Keep the docs true
 
-Don't mix up the layers:
+Update the docs in the same change as the code. If something becomes ready or stops working,
+update [`status.md`](status.md). Write short, plain sentences.
 
-- `spec/`: The public API, adapter contract, and reference-data schema.
-- `packages/core`: The logic shared by everything.
-- `packages/adapters`: How we talk to different providers.
-- `packages/worker`: The "engine" that runs the API and saves to the database.
+## Write down big decisions
 
-## 6. Make Decisions Easy to Explain
-
-A developer should be able to answer "Why did the API do that?" without reading 1,000 lines of code. The answer should be found easily in the spec, the data files, or a clearly named piece of code.
-
-## 7. Keep It Simple First
-
-If we haven't fully decided how a feature should work yet, keep the code minimal. It's better to have a simple rule that works than a "clever" one that is hard to fix later.
-
-## 8. Tests Must Be Meaningful
-
-Tests should confirm that our rules are being followed. They shouldn't just exist to "cover the code." If a test is hard to write, it's usually a sign that the code is too complicated.
-
-## 9. Docs Must Match Reality
-
-If you change how the code works, you **must** update the documentation.
-- If the API changes, update the spec.
-- If the status changes, update `status.md`.
-- If you add a new step for contributors, update `CONTRIBUTING.md`.
-
-## 10. Fix the Structure Before Adding Complexity
-
-Before you add a "smart" new feature, ask:
-1. Which folder should own this?
-2. Is this a rule (spec), a piece of information (data), or just code?
-3. How will the next person find and change it?
-
-If you can't answer these, stop and simplify the design first.
+If someone will later ask why it works this way, add a [decision record](decisions/README.md).

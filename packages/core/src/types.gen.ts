@@ -64,14 +64,10 @@ export interface paths {
         };
         /**
          * Browse delivery options into a destination area
-         * @description Returns the navigable option tree for the shop's origin into the customer's
-         *     town: which providers serve the route, in which mode, where they collect, and
-         *     an indicative starting cost. This is **navigation, not pricing**: it takes no
-         *     package weight and returns no bookable price. Once the customer picks a
-         *     collection point (which becomes the `destination_zone_id`) and the weight is
-         *     known, the shop calls `POST /v1/quotes` for the exact, bookable price.
-         *
-         *     Specified by ADR 0017 (checkout-delivery direction).
+         * @description Lists who delivers from a place to a town, by what type of transport, where the
+         *     customer collects, and a starting price. It takes no weight, and its price can't
+         *     be booked. When the customer has picked a collection point, use its `zone_id` as
+         *     the `destination_zone_id` in `POST /v1/quotes` to get the real price (ADR 0017).
          */
         get: operations["listOptions"];
         put?: never;
@@ -116,10 +112,8 @@ export interface paths {
         put?: never;
         /**
          * Get delivery options and prices between two zones
-         * @description The heart of Itafika. Given an origin, destination, weight, and package
-         *     details, returns every available delivery option across all transport
-         *     classes, each with an estimated cost, time, and (where asserted) a
-         *     reliability score.
+         * @description Returns every option for a route and weight, cheapest first. The list is empty if
+         *     no provider has a price for it. Each quote can be booked for 24 hours.
          */
         post: operations["createQuote"];
         delete?: never;
@@ -139,9 +133,8 @@ export interface paths {
         put?: never;
         /**
          * Lock in a chosen quote and create a delivery
-         * @description Accepts a quote the customer selected, records delivery orchestration
-         *     state, and generates a tracking ID. The shop owns customer/order/contact
-         *     data and passes a shop-owned reference for provider handoff (ADR 0025).
+         * @description Books a quote and returns a tracking ID. Send your own order reference, not the
+         *     customer's details (ADR 0025).
          */
         post: operations["createDelivery"];
         delete?: never;
@@ -159,9 +152,8 @@ export interface paths {
         };
         /**
          * Get the unified tracking status of a delivery
-         * @description Returns the delivery's current universal status and its history.
-         *     Every provider's own states are normalised into Itafika's universal
-         *     statuses (see `TrackingStatus`).
+         * @description Returns the delivery's current status and its history. The statuses are the same
+         *     for every provider (see `TrackingStatus`).
          */
         get: operations["trackDelivery"];
         put?: never;
@@ -187,7 +179,7 @@ export interface paths {
          *     provider still has to answer the booking, this path returns
          *     `409 invalid_task_state`: only the provider can accept or decline it
          *     (ADR 0026).
-         *     A provider without a portal account answers outside Itafika, so the shop
+         *     A provider that doesn't use the provider API answers outside Itafika, so the shop
          *     records that answer here: `booking_confirmed` or `delivery_cancelled`.
          */
         post: operations["createTrackingEvent"];
@@ -564,7 +556,7 @@ export interface components {
              * @description Package weight in kilograms.
              */
             package_weight_kg: number;
-            /** @description Optional package category for filtering or ranking logic. Phase 1 implementations may ignore it. */
+            /** @description Optional package category for filtering or ranking logic. It is accepted but not used yet. */
             package_type?: string;
         };
         Quote: {
@@ -906,7 +898,7 @@ export interface operations {
                 type?: components["schemas"]["ZoneType"];
                 /** @description Filter by town (ADR 0017). */
                 town?: string;
-                /** @description Filter by county (the checkout funnel's top level; ADR 0017). */
+                /** @description Filter by county (ADR 0017). */
                 county?: string;
                 limit?: number;
             };

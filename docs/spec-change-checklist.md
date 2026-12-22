@@ -1,41 +1,24 @@
-# Spec Change Checklist
+# API change checklist
 
-Use this checklist whenever you change the API or the core data rules. 
+Use this when you change `spec/openapi.yaml`, `spec/adapter-contract.md` or `spec/data/SCHEMA.md`.
 
-This applies to anyone editing:
-- `spec/openapi.yaml` (The API structure)
-- `spec/adapter-contract.md` (Rules for provider adapters)
-- `spec/data/SCHEMA.md` (Rules for our data files)
-- Any other rule that affects how shops or providers interact with Itafika.
+## Before you start
 
-## Before You Start Your Pull Request
-- [ ] Is this change really a "Rule"? If it's just a small code detail, it doesn't belong in the spec.
-- [ ] Can you explain the problem you are solving in plain English?
-- [ ] Is this change **Additive** (adds something new), a **Clarification** (makes a rule clearer), or **Breaking** (changes an existing rule in a way that might break shops)?
+- [ ] Someone using the API would notice the change. If not, it doesn't belong in `spec/`.
+- [ ] It only adds something. If it would break a shop, look for another way first. If there is
+      none, it needs a steward's approval and a plan for moving shops over
+      ([how decisions are made](../GOVERNANCE.md)).
 
-## While Working on the PR
-- [ ] Update the correct file in the `spec/` folder.
-- [ ] If the change is a major decision, add a new file to `docs/decisions/`.
-- [ ] If you changed `spec/openapi.yaml`, run the command to update the TypeScript types.
-- [ ] Update any code that needs to follow the new spec.
-- [ ] Update the tests to match the new behavior.
-- [ ] Update the documentation (like the Integration Guide) if the change affects how developers use the API.
+## Make the change
 
-## Before You Merge
-- [ ] Run these commands to make sure everything still works:
-  ```bash
-  pnpm test
-  pnpm typecheck
-  ```
-- [ ] Do the examples and documentation still match the new rules?
-- [ ] Does `docs/status.md` need to be updated?
+- [ ] Change the file in `spec/`.
+- [ ] Add a [decision record](decisions/README.md) that says why.
+- [ ] If you changed `openapi.yaml`, run `pnpm gen:types`.
+- [ ] Change the code and the tests to match.
+- [ ] Update the [integration guide](integration-guide.md) or [provider API](provider-api.md) if
+      their readers are affected, and [status](status.md) if something is newly ready.
 
-## If the Change is "Breaking"
-- [ ] Can you find a way to make it "Additive" instead? (Avoid breaking things if possible).
-- [ ] Did you write down exactly how developers should update their code?
-- [ ] Did you get approval from the project maintainers?
+## Before you merge
 
-### The Rule of Thumb
-If a shop developer would need to know about this change to build their app, put it in the `spec/`. 
-
-If it's just a detail about how the code is written, keep it out of the spec.
+- [ ] `pnpm typecheck` and `pnpm test` pass.
+- [ ] The examples in the docs still give the answers shown.

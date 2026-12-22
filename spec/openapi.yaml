@@ -1,42 +1,37 @@
 openapi: 3.1.0
 info:
   title: Itafika API
-  version: "1.0.0-phase2"
+  version: "1.0.0"
   description: |
-    A delivery orchestration API/control plane for ecommerce checkout in Kenya.
+    Delivery prices, booking and tracking for online shops in Kenya. Places are
+    offices and stages rather than street addresses.
 
-    Itafika gives any online shop a single interface to quote delivery options,
-    create provider handoff state, moderate reference-data updates online,
-    and track delivery state across riders, matatu/bus SACCOs, and couriers,
-    with Kenyan locations modelled as zones and stages rather than street
-    addresses.
+    The API needs no key. Call it from a server: it sends no CORS headers, so a
+    browser on another website can't use it.
 
     The code and this contract are MIT licensed. The data the hosted API returns
     is free to look up under the [data terms](https://github.com/Thelastpoet/itafika/blob/main/DATA-TERMS.md),
     and may not be copied in bulk.
 
-    This document is the **canonical Phase 2 contract**. The Cloudflare Worker
-    reference implementation in `packages/` is generated against it. Any change
-    to this file is governed by GOVERNANCE.md and accompanied by an ADR.
+    Any change to this file needs a decision record. See GOVERNANCE.md.
   license:
     name: MIT
     url: https://github.com/Thelastpoet/itafika/blob/main/LICENSE
 
 servers:
   - url: http://localhost:8787
-    description: Local Worker development server
-  - url: https://api.itafika.dev
-    description: Canonical hosted instance (placeholder)
+    description: Your computer
+  - url: https://itafika-api.emcie4.workers.dev
+    description: Live API
 
 tags:
   - name: Zones
-    description: Locations such as CBD hubs, upcountry stages, and residential areas.
+    description: Offices, stages and residential areas.
   - name: Dataset
-    description: Metadata about the currently loaded dataset.
+    description: When each town was last updated, and the types of transport.
   - name: Discovery
     description: |
-      Browse delivery options for a destination area before committing to an exact
-      route and weight (ADR 0017, checkout-delivery direction).
+      See who delivers to a town before you know the exact place and weight (ADR 0017).
   - name: Quotes
     description: Delivery options and prices between two zones.
   - name: Deliveries
@@ -44,9 +39,9 @@ tags:
   - name: Contributions
     description: What the contribution form needs to offer choices and spot duplicates.
   - name: Moderation
-    description: Online reference-data submission and review flows.
+    description: Suggest changes to the data, and review them.
   - name: Provider
-    description: Provider invite, booking, and tracking workflows.
+    description: Bookings, tracking and prices for providers with their own system.
 
 paths:
   /v1/zones:
@@ -69,7 +64,7 @@ paths:
         - name: county
           in: query
           required: false
-          description: Filter by county (the checkout funnel's top level; ADR 0017).
+          description: Filter by county (ADR 0017).
           schema: { type: string }
         - name: limit
           in: query
@@ -162,14 +157,10 @@ paths:
       tags: [Discovery]
       summary: Browse delivery options into a destination area
       description: |
-        Returns the navigable option tree for the shop's origin into the customer's
-        town: which providers serve the route, in which mode, where they collect, and
-        an indicative starting cost. This is **navigation, not pricing**: it takes no
-        package weight and returns no bookable price. Once the customer picks a
-        collection point (which becomes the `destination_zone_id`) and the weight is
-        known, the shop calls `POST /v1/quotes` for the exact, bookable price.
-
-        Specified by ADR 0017 (checkout-delivery direction).
+        Lists who delivers from a place to a town, by what type of transport, where the
+        customer collects, and a starting price. It takes no weight, and its price can't
+        be booked. When the customer has picked a collection point, use its `zone_id` as
+        the `destination_zone_id` in `POST /v1/quotes` to get the real price (ADR 0017).
       operationId: listOptions
       parameters:
         - name: origin_zone_id
@@ -253,10 +244,8 @@ paths:
       tags: [Quotes]
       summary: Get delivery options and prices between two zones
       description: |
-        The heart of Itafika. Given an origin, destination, weight, and package
-        details, returns every available delivery option across all transport
-        classes, each with an estimated cost, time, and (where asserted) a
-        reliability score.
+        Returns every option for a route and weight, cheapest first. The list is empty if
+        no provider has a price for it. Each quote can be booked for 24 hours.
       operationId: createQuote
       requestBody:
         required: true
@@ -309,9 +298,8 @@ paths:
       tags: [Deliveries]
       summary: Lock in a chosen quote and create a delivery
       description: |
-        Accepts a quote the customer selected, records delivery orchestration
-        state, and generates a tracking ID. The shop owns customer/order/contact
-        data and passes a shop-owned reference for provider handoff (ADR 0025).
+        Books a quote and returns a tracking ID. Send your own order reference, not the
+        customer's details (ADR 0025).
       operationId: createDelivery
       requestBody:
         required: true
@@ -341,9 +329,8 @@ paths:
       tags: [Deliveries]
       summary: Get the unified tracking status of a delivery
       description: |
-        Returns the delivery's current universal status and its history.
-        Every provider's own states are normalised into Itafika's universal
-        statuses (see `TrackingStatus`).
+        Returns the delivery's current status and its history. The statuses are the same
+        for every provider (see `TrackingStatus`).
       operationId: trackDelivery
       parameters:
         - name: tracking_id
@@ -387,7 +374,7 @@ paths:
         provider still has to answer the booking, this path returns
         `409 invalid_task_state`: only the provider can accept or decline it
         (ADR 0026).
-        A provider without a portal account answers outside Itafika, so the shop
+        A provider that doesn't use the provider API answers outside Itafika, so the shop
         records that answer here: `booking_confirmed` or `delivery_cancelled`.
       operationId: createTrackingEvent
       parameters:
@@ -1043,7 +1030,7 @@ components:
           description: Package weight in kilograms.
         package_type:
           type: string
-          description: Optional package category for filtering or ranking logic. Phase 1 implementations may ignore it.
+          description: Optional package category for filtering or ranking logic. It is accepted but not used yet.
       required: [origin_zone_id, destination_zone_id, package_weight_kg]
 
     Quote:

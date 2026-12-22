@@ -1,44 +1,28 @@
-# Release Checklist
+# Release checklist
 
-Use this checklist before you finish a major update, tag a version, or merge a branch into the main project.
+Use this before you put a new version online. [How to deploy](deploy-worker.md) has the commands.
 
-Our goal is to make sure the repository always tells the truth about what it can do.
+## Check
 
-## 1. Check the Documentation
-- [ ] Does `README.md` still match how the project is organized?
-- [ ] Does `docs/status.md` correctly show what is finished and what is still being worked on?
-- [ ] Does `docs/next-phase.md` still reflect the most important next steps?
+- [ ] `pnpm data:validate`, `pnpm typecheck` and `pnpm test` pass.
+- [ ] `spec/data/` is still only a sample.
+- [ ] No passwords, tokens or private lists are in the change.
+- [ ] [`status.md`](status.md) is still true.
 
-## 2. Check the API Contract
-- [ ] If you changed `spec/openapi.yaml`, did you run the command to regenerate the types?
-- [ ] If you changed the core rules in `spec/`, is there a matching decision file (ADR) in `docs/decisions/`?
-- [ ] Do the examples still work with the new rules?
+## Put it online
 
-## 3. Check the Data
-- [ ] Run `pnpm data:validate`. Did it pass?
-- [ ] Is `spec/data/` still only a sample, with no full lists added?
-- [ ] Did you update the "freshness" date for any towns you changed?
+- [ ] If there is a new migration, back up the live database, then apply it.
+- [ ] Build the pages, then deploy the Worker.
 
-## 4. Check the Code
-- [ ] Run `pnpm test`. Do all tests pass?
-- [ ] Run `pnpm typecheck`. Are there any TypeScript errors?
-- [ ] Does the project still build correctly in CI (GitHub Actions)?
+## Check it live
 
-## 5. Check the Deployment
-- [ ] If the Worker setup changed, did you update `docs/deploy-worker.md`?
-- [ ] If there are new database tables or seed data, are they clearly documented?
-- [ ] If there are any known bugs in the deployment, did you list them in your pull request?
+- [ ] A price lookup works.
+- [ ] The contribution form on the website opens and lists places.
+- [ ] `/review` asks you to sign in.
 
-## 6. Check Customer Data and Provider Access
-Complete these before inviting providers to the public portal.
-- [ ] Is the ODPC (data protection office) registration status recorded?
-- [ ] Do bookings still store shop references only (ADR 0025)?
-- [ ] Do the tests for daily cleanup, provider access and the private lists pass?
-- [ ] Has a maintainer recorded their approval to launch?
+## Before you give a transporter access
 
-## 7. Check for Contributors
-- [ ] If a feature moved from "Planned" to "Finished," did you update the status?
-- [ ] If you added a new coding rule, did you add it to `docs/engineering-principles.md`?
-
-### The Rule of Thumb
-If a new developer pulls this code and is surprised by how something works, the release isn't ready yet.
+- [ ] Registration with the Office of the Data Protection Commissioner is done, or you have
+      written down why it isn't needed.
+- [ ] Bookings still store the shop's order reference and no customer details.
+- [ ] The maintainer has agreed in writing.

@@ -6,7 +6,7 @@
 ## Context
 
 `POST /v1/deliveries/{tracking_id}/events` has no sign-in (ADR 0012). Once providers could
-answer bookings in the portal, anyone with a tracking ID could use that route to confirm or
+answer bookings on a web page, anyone with a tracking ID could use that route to confirm or
 cancel a booking the provider had not seen. The provider's task stayed open, so a later
 answer could contradict the tracking history.
 

@@ -1,0 +1,85 @@
+# How it works
+
+Itafika is one Cloudflare Worker with a D1 database. The Worker answers the API and serves the
+contribution and review pages.
+
+```
+Shop ───────────── /v1/* ──────────┐
+                                   ├──► Worker ──► D1 (prices, places, deliveries)
+Website ── /contribute, /v1/* ─────┤       │
+                                   │       └────► R2 (private daily backup)
+Reviewer ── Cloudflare Access ─────┘
+                 /review
+```
+
+The website forwards the contribution pages to the Worker, so visitors stay on one address.
+
+## Getting a price
+
+1. The shop sends two place IDs and a weight to `POST /v1/quotes`.
+2. The Worker reads the prices for that route.
+3. Each transporter's adapter works out its price, or returns nothing if it doesn't serve the
+   route or the parcel is too heavy.
+4. The options come back with the cheapest first. Each one is saved for 24 hours so that it can
+   be booked.
+
+The price is the base cost plus the cost per kilogram, with the weight rounded up to a whole
+kilogram and the total rounded to the nearest KES 10.
+
+`GET /v1/options` answers an earlier question: who delivers to this town at all? It needs no
+weight, and its prices are only a starting point.
+
+## Booking
+
+`POST /v1/deliveries` turns a quote into a delivery with a tracking ID. A quote can be booked once.
+What happens next depends on the transporter:
+
+- **It uses the [provider API](provider-api.md).** The booking waits for its answer. After 24
+  hours without one, the booking is cancelled.
+- **It doesn't.** Nobody is contacted. The shop asks the transporter itself, then records the
+  answer. The booking stays `booking_requested` until then.
+
+## Tracking
+
+Each status change is added to the delivery's history and never edited. The latest one is the
+current status.
+
+```
+booking_requested ─► booking_confirmed ─► package_picked ─► in_transit
+                                              ─► at_sorting_hub ─► ready_for_pickup ─► delivered
+```
+
+A parcel can skip steps but never go back. A booking can become `delivery_cancelled` only before
+the parcel is picked up. Nothing follows `delivered` or `delivery_cancelled`.
+
+## Adding and reviewing data
+
+1. Someone sends a price, place, transporter or type of transport on the website. It is saved as a
+   suggestion and doesn't change anything yet.
+2. The reviewer opens `/review`. Cloudflare Access emails them a code, and the Worker checks for
+   itself that Access let them in.
+3. If they approve it, the change goes live and the old and new values are kept in a change log.
+   If they reject it, they give a reason.
+
+## Limits
+
+| What | Limit for one internet address |
+|------|--------------------------------|
+| Looking up prices (`/v1/quotes`, `/v1/options`, `/v1/listed-price`) | 120 a minute |
+| Sending suggestions | 20 a minute |
+
+## What is stored, and for how long
+
+A job runs every day at 02:10 UTC. It backs up the prices and places, then cleans up.
+
+| Data | Kept |
+|------|------|
+| Places, transporters, prices and the change log | For good |
+| Quotes nobody booked | 7 days |
+| Deliveries and tracking history | For good. They hold the shop's order reference, not customer details |
+| Rejected suggestions | 365 days after the decision |
+| Approved suggestions | The contents and the sender's name are removed after 365 days. The change log stays |
+| Tokens of transporters that were switched off | 90 days |
+
+The database still has columns for names and phone numbers from an early version. Bookings no
+longer fill them, and the daily job empties them once a delivery ends.

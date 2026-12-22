@@ -5,7 +5,7 @@
 
 ## Context
 
-When a shop booked a provider without a portal account, Itafika recorded
+When a shop booked a provider that does not answer through Itafika, Itafika recorded
 `booking_confirmed` and `package_picked` straight away. Nobody had contacted the provider,
 so the shop and its customer were told that a parcel had been collected when it had not.
 
