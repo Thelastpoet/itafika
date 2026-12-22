@@ -1,7 +1,7 @@
 import { SELF, env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { providerTokenHash } from "../src/provider-auth.js";
+import { tokenHash } from "../src/provider-auth.js";
 
 const MOL0LINE_TOKEN = "provider-mololine-token";
 const G4S_TOKEN = "provider-g4s-token";
@@ -23,9 +23,9 @@ async function bookableQuoteId(): Promise<string> {
 
 beforeAll(async () => {
   const [mololineHash, g4sHash, disabledHash] = await Promise.all([
-    providerTokenHash(MOL0LINE_TOKEN),
-    providerTokenHash(G4S_TOKEN),
-    providerTokenHash(DISABLED_TOKEN),
+    tokenHash(MOL0LINE_TOKEN),
+    tokenHash(G4S_TOKEN),
+    tokenHash(DISABLED_TOKEN),
   ]);
 
   await env.itafika.batch([

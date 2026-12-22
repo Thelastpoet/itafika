@@ -211,10 +211,10 @@ describe("deliveries", () => {
 	});
 
 	/** The shop calls the provider, then records that it accepted. */
-	const confirm = async (trackingId: string) => {
-		const res = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${trackingId}/events`, {
+	const confirm = async ({ tracking_id, update_key }: { tracking_id: string; update_key: string }) => {
+		const res = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${tracking_id}/events`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", authorization: `Bearer ${update_key}` },
 			body: JSON.stringify({ status: "booking_confirmed" }),
 		});
 		expect(res.status).toBe(201);
@@ -272,8 +272,8 @@ describe("deliveries", () => {
 	it("uses the latest tracking event as the current status", async () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
-		const delivery = (await created.json()) as { tracking_id: string };
-		await confirm(delivery.tracking_id);
+		const delivery = (await created.json()) as { tracking_id: string; update_key: string };
+		await confirm(delivery);
 
 		await env.itafika
 			.prepare("UPDATE deliveries SET status = ? WHERE tracking_id = ?")
@@ -298,12 +298,12 @@ describe("deliveries", () => {
 	it("appends a manual tracking event and returns updated history", async () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
-		const delivery = (await created.json()) as { tracking_id: string };
-		await confirm(delivery.tracking_id);
+		const delivery = (await created.json()) as { tracking_id: string; update_key: string };
+		await confirm(delivery);
 
 		const updated = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${delivery.tracking_id}/events`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", authorization: `Bearer ${delivery.update_key}` },
 			body: JSON.stringify({ status: "in_transit", note: "Loaded onto upcountry parcel van" }),
 		});
 		expect(updated.status).toBe(201);
@@ -320,30 +320,60 @@ describe("deliveries", () => {
 	it("rejects backward manual status transitions", async () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
-		const delivery = (await created.json()) as { tracking_id: string };
-		await confirm(delivery.tracking_id);
+		const delivery = (await created.json()) as { tracking_id: string; update_key: string };
+		await confirm(delivery);
 
 		await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${delivery.tracking_id}/events`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", authorization: `Bearer ${delivery.update_key}` },
 			body: JSON.stringify({ status: "in_transit" }),
 		});
 
 		const regressed = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${delivery.tracking_id}/events`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", authorization: `Bearer ${delivery.update_key}` },
 			body: JSON.stringify({ status: "package_picked" }),
 		});
 		expect(regressed.status).toBe(409);
 	});
 
-	it("returns 404 when appending an event to an unknown tracking id", async () => {
-		const res = await SELF.fetch("https://api.itafika.dev/v1/deliveries/trk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/events", {
+	it("only accepts updates that carry the key from the same booking", async () => {
+		type Booked = { tracking_id: string; update_key: string };
+		const first = (await (await json(baseDeliveryBody(await bookableQuoteId()))).json()) as Booked;
+		const second = (await (await json(baseDeliveryBody(await bookableQuoteId()))).json()) as Booked;
+		expect(first.update_key).toMatch(/^key_[a-f0-9]{32}$/);
+
+		const update = (trackingId: string, key?: string) =>
+			SELF.fetch(`https://api.itafika.dev/v1/deliveries/${trackingId}/events`, {
+				method: "POST",
+				headers: { "content-type": "application/json", ...(key && { authorization: `Bearer ${key}` }) },
+				body: JSON.stringify({ status: "delivery_cancelled" }),
+			});
+		expect((await update(first.tracking_id)).status).toBe(401);
+		expect((await update(first.tracking_id, first.tracking_id)).status).toBe(401);
+		expect((await update(first.tracking_id, second.update_key)).status).toBe(401);
+		expect((await update("trk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", first.update_key)).status).toBe(401);
+
+		// Anyone with the tracking ID can still look, but never sees the key.
+		const tracked = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${first.tracking_id}/track`);
+		const text = await tracked.text();
+		expect(JSON.parse(text).status).toBe("booking_requested");
+		expect(text).not.toContain("key");
+		const saved = await env.itafika.prepare("SELECT * FROM deliveries WHERE tracking_id = ?").bind(first.tracking_id).first();
+		expect(JSON.stringify(saved)).not.toContain(first.update_key);
+
+		expect((await update(first.tracking_id, first.update_key)).status).toBe(201);
+	});
+
+	it("refuses an update to a delivery that has no key", async () => {
+		const { tracking_id, update_key } = (await (await json(baseDeliveryBody(await bookableQuoteId()))).json()) as { tracking_id: string; update_key: string };
+		await env.itafika.prepare("UPDATE deliveries SET update_key_hash = NULL WHERE tracking_id = ?").bind(tracking_id).run();
+		const res = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${tracking_id}/events`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", authorization: `Bearer ${update_key}` },
 			body: JSON.stringify({ status: "in_transit" }),
 		});
-		expect(res.status).toBe(404);
+		expect(res.status).toBe(401);
 	});
 
 	it("does not allow the same quote to be booked twice", async () => {

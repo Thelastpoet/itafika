@@ -54,6 +54,7 @@ export async function aggregateQuotes(
     };
     const reliability = quote.reliability_score ?? provider.info.reliability_score;
     if (reliability !== undefined) option.reliability_score = reliability;
+    if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;
     if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
     return [option];
   });

@@ -2,7 +2,7 @@ import type { Delivery, DeliveryRequest, Provider } from "@itafika/core";
 import { StaticRateAdapter } from "@itafika/adapters";
 
 import { getBookableQuote, hasActiveProviderAccount, recordDeliveryBooking, type QuoteRow } from "./db.js";
-import { addHours, createProviderBookingTaskId, createTrackingId, PROVIDER_TASK_TTL_HOURS } from "./policy.js";
+import { addHours, createProviderBookingTaskId, createTrackingId, createUpdateKey, PROVIDER_TASK_TTL_HOURS } from "./policy.js";
 
 /** Books with a provider that has no portal account, and returns that provider's reference. */
 async function bookWithAdapter(quoteRow: QuoteRow, providerId: string, request: DeliveryRequest): Promise<string> {
@@ -29,5 +29,5 @@ export async function bookDelivery(db: D1Database, request: DeliveryRequest): Pr
     ? { task: { id: createProviderBookingTaskId(), providerId, expiresAt: addHours(now, PROVIDER_TASK_TTL_HOURS) } }
     : { providerRef: await bookWithAdapter(quoteRow, providerId, request) };
 
-  return await recordDeliveryBooking(db, { trackingId: createTrackingId(), quoteRow, request, now, handoff });
+  return await recordDeliveryBooking(db, { trackingId: createTrackingId(), updateKey: createUpdateKey(), quoteRow, request, now, handoff });
 }

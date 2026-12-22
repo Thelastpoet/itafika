@@ -49,7 +49,7 @@ One row for each transporter, start and destination.
 | Column | Type | Notes |
 |--------|------|-------|
 | `provider_id` | string | The ID of the provider. |
-| `origin_zone_id` | string | Where the parcel starts. |
+| `origin_zone_id` | string | The office that takes the parcel in. Quotes show it to the shop. Shops anywhere in the same town get this price. |
 | `destination_zone_id` | string | Where the parcel ends. |
 | `base_cost_kes` | integer | Starting price in KES. |
 | `cost_per_kg_kes` | integer | Extra cost for every kg. Use `0` for flat-rate. |

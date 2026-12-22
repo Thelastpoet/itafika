@@ -133,8 +133,9 @@ export interface paths {
         put?: never;
         /**
          * Lock in a chosen quote and create a delivery
-         * @description Books a quote and returns a tracking ID. Send your own order reference, not the
-         *     customer's details (ADR 0025).
+         * @description Books a quote and returns a tracking ID and an `update_key`. Send your own order
+         *     reference, not the customer's details (ADR 0025). Save the key: it is shown only
+         *     here, and you need it to update the delivery (ADR 0033).
          */
         post: operations["createDelivery"];
         delete?: never;
@@ -175,7 +176,9 @@ export interface paths {
         put?: never;
         /**
          * Append a tracking event to a delivery
-         * @description Adds a manual update to the delivery's unified tracking history. While a
+         * @description Adds a manual update to the delivery's unified tracking history. Send the
+         *     booking's `update_key` in the header `Authorization: Bearer <update_key>`
+         *     (ADR 0033). While a
          *     provider still has to answer the booking, this path returns
          *     `409 invalid_task_state`: only the provider can accept or decline it
          *     (ADR 0026).
@@ -549,6 +552,10 @@ export interface components {
             last_updated: string;
         };
         QuoteRequest: {
+            /**
+             * @description Any place in the shop's town. Prices that start anywhere in that town are
+             *     included (ADR 0031).
+             */
             origin_zone_id: string;
             destination_zone_id: string;
             /**
@@ -583,6 +590,11 @@ export interface components {
              */
             collection_type?: components["schemas"]["CollectionType"];
             collection_point?: components["schemas"]["CollectionPoint"];
+            /**
+             * @description Where the shop takes the parcel. It is in the shop's town, but may not be the
+             *     place sent as `origin_zone_id` (ADR 0032).
+             */
+            drop_off_point?: components["schemas"]["CollectionPoint"];
         };
         /**
          * @description For `office_pickup`, the zone where the customer collects the parcel. Absent
@@ -822,6 +834,11 @@ export interface components {
         Delivery: {
             /** @description Use with GET /v1/deliveries/{tracking_id}/track. */
             tracking_id: string;
+            /**
+             * @description Secret that lets the shop update this delivery. Shown once, so save it. Keep it
+             *     on your server and never send it to the customer (ADR 0033).
+             */
+            update_key: string;
             status: components["schemas"]["TrackingStatus"];
             quote: components["schemas"]["Quote"];
             /** @description Shop-owned order or delivery reference used for orchestration. */
@@ -1022,7 +1039,10 @@ export interface operations {
     listOptions: {
         parameters: {
             query: {
-                /** @description The shop's pickup zone. */
+                /**
+                 * @description Any place in the shop's town. Prices that start anywhere in that town are
+                 *     included (ADR 0031).
+                 */
                 origin_zone_id: string;
                 /** @description The customer's town. */
                 destination_town: string;
@@ -1149,6 +1169,11 @@ export interface operations {
                      *           "provider_name": "Posta Kenya (EMS)",
                      *           "estimated_cost_kes": 320,
                      *           "estimated_time": "within 24 hours",
+                     *           "drop_off_point": {
+                     *             "zone_id": "ZONE_NAIROBI_CBD_01",
+                     *             "name": "Nairobi GPO (Post Office)",
+                     *             "town": "Nairobi"
+                     *           },
                      *           "collection_type": "office_pickup",
                      *           "collection_point": {
                      *             "zone_id": "ZONE_NAKURU_CBD_01",
@@ -1307,8 +1332,8 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Unknown tracking ID. */
-            404: {
+            /** @description The `update_key` is missing, or isn't the one for this delivery. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

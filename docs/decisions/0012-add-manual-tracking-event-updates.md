@@ -1,6 +1,7 @@
 # ADR 0012: Let a shop update tracking by hand
 
-**Status:** Accepted
+**Status:** Accepted. [ADR 0033](0033-tracking-updates-need-a-key.md) replaces the part without
+sign-in.
 **Date:** 2026-06-08
 
 ## Context

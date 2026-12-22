@@ -16,7 +16,7 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0009](0009-define-worker-boundaries.md) | Give each Worker file one job | Accepted |
 | [0010](0010-clarify-adapter-contract-vs-phase1-integration.md) | Say which parts of the adapter contract are in use | Accepted |
 | [0011](0011-require-freshness-for-every-town.md) | Every town has an "updated" date | Accepted |
-| [0012](0012-add-manual-tracking-event-updates.md) | Let a shop update tracking by hand | Accepted |
+| [0012](0012-add-manual-tracking-event-updates.md) | Let a shop update tracking by hand | Partly replaced by 0033 |
 | [0013](0013-wire-worker-to-adapter-runtime.md) | Get every quote through an adapter | Accepted |
 | [0014](0014-route-booking-through-adapter-runtime.md) | Book through an adapter | Accepted |
 | [0015](0015-tracking-update-model.md) | Keep one tracking history | Accepted |
@@ -35,6 +35,9 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0028](0028-no-public-accounts.md) | The site has no public accounts | Accepted |
 | [0029](0029-review-behind-cloudflare-access.md) | Cloudflare Access protects the review page | Accepted |
 | [0030](0030-code-is-open-data-is-not.md) | The code is open source; the data is not | Accepted |
+| [0031](0031-prices-start-from-a-town.md) | A price counts for the whole town it starts in | Accepted |
+| [0032](0032-quotes-name-the-drop-off-place.md) | A quote says where to take the parcel | Accepted |
+| [0033](0033-tracking-updates-need-a-key.md) | Tracking updates need a key from the booking | Accepted |
 
 There is no 0005.
 

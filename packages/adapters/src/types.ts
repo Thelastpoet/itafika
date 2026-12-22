@@ -18,11 +18,11 @@ export type ProviderInfo = Provider;
  * `collection_point` is optional: for office pickup it is the place the recipient
  * collects, which a live provider may declare specifically (its named office). An
  * adapter that omits it for an office pickup lets the consumer fall back to the
- * route's destination zone.
+ * route's destination zone. `drop_off_point` is where the shop takes the parcel (ADR 0032).
  */
 export type ProviderQuote = Pick<
   QuoteOption,
-  "estimated_cost_kes" | "estimated_time" | "reliability_score" | "collection_type" | "collection_point"
+  "estimated_cost_kes" | "estimated_time" | "reliability_score" | "drop_off_point" | "collection_type" | "collection_point"
 >;
 
 export interface BookingOrder {
@@ -71,7 +71,10 @@ export interface LogisticsProviderInterface {
 export interface StaticAdapterOptions {
   provider: ProviderInfo;
   rates: readonly Rate[];
-  /** Zones the adapter may reference, e.g. to name collection points. Optional. */
+  /**
+   * Zones the adapter may reference: to name places, and to match a rate that starts
+   * elsewhere in the shop's town (ADR 0031). Optional.
+   */
   zones?: readonly Zone[];
 }
 

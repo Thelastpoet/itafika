@@ -19,6 +19,10 @@ export function createTrackingId(): string {
   return opaqueId("trk", 32);
 }
 
+export function createUpdateKey(): string {
+  return opaqueId("key", 32);
+}
+
 export function createSubmissionId(): string {
   return opaqueId("sub", 24);
 }

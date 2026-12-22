@@ -21,11 +21,11 @@ export async function listOptions(
   destinationTown: string,
   mode?: ProviderType,
 ): Promise<OptionsResult> {
-  const { destinationZones, rates, providers } = await loadCoverageData(db, originZoneId, destinationTown);
+  const { zones, rates, providers } = await loadCoverageData(db, originZoneId, destinationTown);
 
   const adapters = providers
     .filter((provider) => mode === undefined || provider.type === mode)
-    .map((provider) => new StaticRateAdapter({ provider, rates, zones: destinationZones }));
+    .map((provider) => new StaticRateAdapter({ provider, rates, zones }));
 
   const aggregated = await aggregateCoverage(adapters, {
     origin_zone_id: originZoneId,

@@ -31,8 +31,8 @@ curl "https://itafika-tuu.pages.dev/v1/zones/search?q=Nakuru"
 ```
 
 Let the customer pick one, and keep its `id`. A town can have several places, and each transporter
-serves its own. Your starting place matters too: use `ZONE_NBI_CBD_01` in Nairobi. Elsewhere, try
-your town's bus offices until one returns prices. To see who serves a town, call `/v1/options` with the town:
+serves its own. For your own starting place, use any place in your town: you get every price that
+starts in that town. To see who serves a customer's town, call `/v1/options`:
 
 ```bash
 curl "https://itafika-tuu.pages.dev/v1/options?origin_zone_id=ZONE_NBI_CBD_01&destination_town=Nakuru"
@@ -61,6 +61,7 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "provider_name": "Posta Kenya (EMS)",
       "estimated_cost_kes": 320,
       "estimated_time": "within 24 hours",
+      "drop_off_point": { "zone_id": "ZONE_NAIROBI_CBD_01", "name": "Nairobi GPO (Post Office)", "town": "Nairobi" },
       "collection_type": "office_pickup",
       "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
     }
@@ -77,6 +78,7 @@ The cheapest option comes first.
 | `provider_name` | The transporter's name. |
 | `estimated_cost_kes` | The price in shillings, with the weight rounded up to a whole kilogram. |
 | `estimated_time` | How long it takes, as text to show the customer. |
+| `drop_off_point` | Where you take the parcel. It is in your town, but may not be the place you sent. |
 | `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
 | `collection_point` | Where the customer collects it. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
@@ -101,6 +103,7 @@ curl -X POST https://itafika-tuu.pages.dev/v1/deliveries \
 ```json
 {
   "tracking_id": "trk_85ddbd2f2a6b492b9db48f8eb2515ce4",
+  "update_key": "key_...",
   "status": "booking_requested",
   "quote": { "quote_id": "qt_3eb593ca03cd42dcaa570780", "provider_name": "Posta Kenya (EMS)", "...": "..." },
   "shop_order_ref": "ORDER-12345",
@@ -109,7 +112,11 @@ curl -X POST https://itafika-tuu.pages.dev/v1/deliveries \
 }
 ```
 
-Save the `tracking_id` and keep it private, because anyone who has it can update the delivery.
+Save both of these with the order:
+
+- `tracking_id` shows where the parcel is. You can give it to the customer.
+- `update_key` lets you change the delivery's status. Keep it on your server. It is shown only
+  once, and we can't recover it.
 
 A quote can be booked once. Don't send customers' names, phone numbers or addresses. If the
 transporter needs them, put them on a page you control and send its link as `shop_handoff_url`,
@@ -122,6 +129,7 @@ yourself, then record the answer:
 
 ```bash
 curl -X POST https://itafika-tuu.pages.dev/v1/deliveries/trk_85ddbd2f2a6b492b9db48f8eb2515ce4/events \
+  -H 'authorization: Bearer YOUR_UPDATE_KEY' \
   -H 'content-type: application/json' \
   -d '{"status":"booking_confirmed"}'
 ```
@@ -173,6 +181,7 @@ Errors look like this:
 | Status | `error.code` | What to do |
 |---|---|---|
 | `400` | `invalid_request` | Fix the request. The message says what is wrong. |
+| `401` | `unauthorized` | Send the `update_key` you got when you booked this delivery. |
 | `404` | `not_found` | The place or tracking ID is unknown, or the quote is unknown, expired or already booked. Get a new quote. |
 | `409` | `invalid_task_state` | The transporter hasn't answered the booking yet. |
 | `409` | `invalid_status_transition` | That status can't follow the current one. |

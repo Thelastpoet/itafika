@@ -1,5 +1,7 @@
 id,name,type,town,county,lat,lng
 ZONE_NBI_CBD_01,RNG Plaza,cbd_hub,Nairobi,Nairobi,-1.2841,36.8255
+ZONE_NAIROBI_CBD_01,Nairobi GPO (Post Office),cbd_hub,Nairobi,Nairobi,,
+ZONE_NAIROBI_STG_01,"Easy Coach, Railways (Haile Selassie Avenue)",stage,Nairobi,Nairobi,,
 ZONE_NAKURU_CBD_01,Nakuru Post Office,cbd_hub,Nakuru,Nakuru,,
 ZONE_ELDORET_CBD_01,Eldoret Post Office,cbd_hub,Eldoret,Uasin Gishu,,
 ZONE_KISUMU_CBD_01,Kisumu Post Office,cbd_hub,Kisumu,Kisumu,,
