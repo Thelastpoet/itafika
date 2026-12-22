@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { estimateCostKes, isLighterBand, rateAppliesToWeight } from "@itafika/core";
-import type { CollectionPoint, Rate, Zone } from "@itafika/core";
+import type { CollectionPoint, QuoteRequest, Rate, Zone } from "@itafika/core";
 import type {
   BookingOrder,
   BookingResult,
@@ -35,39 +35,75 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
     return { zone_id: zone.id, name: zone.name, town: zone.town };
   }
 
-  /** A rate counts for the whole town it starts in (ADR 0031). */
+  /**
+   * A rate from an office counts for the whole town it is in, because the shop takes the parcel
+   * there (ADR 0031). When the provider fetches the parcel, it counts only from that place (ADR 0036).
+   */
   #startsFrom(rate: Rate, originZoneId: string): boolean {
     if (rate.origin_zone_id === originZoneId) return true;
+    if (rate.drop_off_type === "shop_pickup") return false;
     const town = this.#zonesById.get(originZoneId)?.town;
     return town !== undefined && this.#zonesById.get(rate.origin_zone_id)?.town === town;
   }
 
-  async quote(request: Parameters<LogisticsProviderInterface["quote"]>[0]): Promise<ProviderQuote | null> {
+  /** The customer can collect anywhere in their town, but a door delivery is to one place (ADR 0035). */
+  #reaches(rate: Rate, { destination_zone_id, destination_town }: QuoteRequest): boolean {
+    if (rate.destination_zone_id === destination_zone_id) return true;
+    if (rate.collection_type === "door_delivery") return false;
+    const town = destination_town ?? (destination_zone_id && this.#zonesById.get(destination_zone_id)?.town);
+    return town !== undefined && this.#zonesById.get(rate.destination_zone_id)?.town === town;
+  }
+
+  async quote(request: QuoteRequest): Promise<ProviderQuote[] | null> {
     const serving = this.#rates.filter(
       (rate) =>
         this.#startsFrom(rate, request.origin_zone_id) &&
-        rate.destination_zone_id === request.destination_zone_id &&
+        this.#reaches(rate, request) &&
         rateAppliesToWeight(rate, request.package_weight_kg),
     );
-    const candidates = lightestBands(serving).map((rate): ProviderQuote => {
-      const quote: ProviderQuote = {
-        estimated_cost_kes: estimateCostKes(rate, request.package_weight_kg),
-        estimated_time: rate.est_time,
-        collection_type: rate.collection_type,
-      };
-      if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
-      if (this.#zonesById.has(rate.origin_zone_id)) quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);
-      // For office pickup the collection point is the route's destination zone.
+    // A customer who picked one of this provider's own places gets that one, not the others.
+    const isPicked = (rate: Rate) => rate.collection_type === "office_pickup" && rate.destination_zone_id === request.destination_zone_id;
+    const isWanted = serving.some(isPicked) ? (rate: Rate) => rate.collection_type === "door_delivery" || isPicked(rate) : () => true;
+
+    const cheapest = new Map<string, { rate: Rate; cost: number }>();
+    for (const rate of lightestBands(serving.filter(isWanted))) {
+      const key = `${rate.destination_zone_id}|${rate.collection_type}|${rate.drop_off_type}`;
+      const cost = estimateCostKes(rate, request.package_weight_kg);
+      if (cost < (cheapest.get(key)?.cost ?? Infinity)) cheapest.set(key, { rate, cost });
+    }
+
+    // Places with the same terms are one option with several places to collect from.
+    const options = new Map<string, ProviderQuote>();
+    for (const { rate, cost } of cheapest.values()) {
+      const key = JSON.stringify([rate.collection_type, rate.drop_off_type, rate.origin_zone_id, cost, rate.est_time]);
+      const option = options.get(key) ?? this.#toQuote(rate, cost);
+      options.set(key, option);
       if (rate.collection_type === "office_pickup") {
-        quote.collection_point = this.#collectionPoint(rate.destination_zone_id);
+        option.collection_points = [...(option.collection_points ?? []), this.#collectionPoint(rate.destination_zone_id)];
       }
-      return quote;
-    });
+    }
+    if (options.size === 0) return null;
 
-    if (candidates.length === 0) return null;
+    for (const option of options.values()) {
+      if (!option.collection_points) continue;
+      option.collection_points.sort((a, b) => a.name.localeCompare(b.name));
+      option.collection_point = option.collection_points[0];
+    }
+    return [...options.values()].sort((a, b) => a.estimated_cost_kes - b.estimated_cost_kes);
+  }
 
-    candidates.sort((a, b) => a.estimated_cost_kes - b.estimated_cost_kes);
-    return candidates[0] ?? null;
+  #toQuote(rate: Rate, cost: number): ProviderQuote {
+    const quote: ProviderQuote = {
+      estimated_cost_kes: cost,
+      estimated_time: rate.est_time,
+      collection_type: rate.collection_type,
+      drop_off_type: rate.drop_off_type ?? "office_drop_off",
+    };
+    if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
+    if (quote.drop_off_type === "office_drop_off" && this.#zonesById.has(rate.origin_zone_id)) {
+      quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);
+    }
+    return quote;
   }
 
   async book(_order: BookingOrder): Promise<BookingResult> {

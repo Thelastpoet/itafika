@@ -66,8 +66,8 @@ export interface paths {
          * Browse delivery options into a destination area
          * @description Lists who delivers from a place to a town, by what type of transport, where the
          *     customer collects, and a starting price. It takes no weight, and its price can't
-         *     be booked. When the customer has picked a collection point, use its `zone_id` as
-         *     the `destination_zone_id` in `POST /v1/quotes` to get the real price (ADR 0017).
+         *     be booked. For the real prices, send the same town to `POST /v1/quotes` with the
+         *     parcel's weight (ADR 0017, ADR 0035).
          */
         get: operations["listOptions"];
         put?: never;
@@ -112,8 +112,16 @@ export interface paths {
         put?: never;
         /**
          * Get delivery options and prices between two zones
-         * @description Returns every option for a route and weight, cheapest first. The list is empty if
-         *     no provider has a price for it. Each quote can be booked for 24 hours.
+         * @description Returns every option into the customer's town, cheapest first, whichever place in the
+         *     town the parcel is collected from (ADR 0035). Send `destination_zone_id` if you know
+         *     the customer's place, or `destination_town` if you only know the town.
+         *
+         *     - A provider that collects at the exact place sent offers only that place. Any other
+         *       provider offers its own places in the town.
+         *     - Door delivery is offered only to the exact place sent, never for a whole town.
+         *     - Providers that refuse the `package_type` are left out (ADR 0037).
+         *
+         *     The list is empty if no provider has a price. Each quote can be booked for 24 hours.
          */
         post: operations["createQuote"];
         delete?: never;
@@ -515,6 +523,12 @@ export interface components {
          */
         CollectionType: "office_pickup" | "door_delivery";
         /**
+         * @description How the provider gets the parcel from the shop: the shop takes it to the
+         *     provider's office or stage, or the provider fetches it (ADR 0036).
+         * @enum {string}
+         */
+        DropOffType: "office_drop_off" | "shop_pickup";
+        /**
          * @description The universal delivery statuses, including booking lifecycle states.
          * @enum {string}
          */
@@ -553,17 +567,27 @@ export interface components {
         };
         QuoteRequest: {
             /**
-             * @description Any place in the shop's town. Prices that start anywhere in that town are
-             *     included (ADR 0031).
+             * @description The shop's place. Prices that start at any office or stage in the same town are
+             *     included (ADR 0031). Prices where the provider fetches the parcel count only from
+             *     this exact place (ADR 0036).
              */
             origin_zone_id: string;
-            destination_zone_id: string;
+            /** @description The customer's place. Send this or `destination_town`, not both. */
+            destination_zone_id?: string;
+            /**
+             * @description The customer's town, if you don't know the place. Capitals, spaces, hyphens and
+             *     apostrophes don't matter.
+             */
+            destination_town?: string;
             /**
              * Format: double
              * @description Package weight in kilograms.
              */
             package_weight_kg: number;
-            /** @description Optional package category for filtering or ranking logic. It is accepted but not used yet. */
+            /**
+             * @description What is in the parcel, e.g. `electronics`, `liquids`, `perishables`, `fragile` or
+             *     `documents`. Providers known to refuse it are left out (ADR 0037).
+             */
             package_type?: string;
         };
         Quote: {
@@ -591,8 +615,20 @@ export interface components {
             collection_type?: components["schemas"]["CollectionType"];
             collection_point?: components["schemas"]["CollectionPoint"];
             /**
+             * @description Every place in the town where the customer can collect at this price, for
+             *     `office_pickup`. Send the `zone_id` they choose as `collection_zone_id` when you
+             *     book. Without one, it is `collection_point` (ADR 0035).
+             */
+            collection_points?: components["schemas"]["CollectionPoint"][];
+            /**
+             * @description Package types this provider refuses. Absent when none are known, which doesn't
+             *     mean it takes everything (ADR 0037).
+             */
+            not_accepted?: string[];
+            drop_off_type?: components["schemas"]["DropOffType"];
+            /**
              * @description Where the shop takes the parcel. It is in the shop's town, but may not be the
-             *     place sent as `origin_zone_id` (ADR 0032).
+             *     place sent as `origin_zone_id` (ADR 0032). Absent for `shop_pickup`.
              */
             drop_off_point?: components["schemas"]["CollectionPoint"];
         };
@@ -832,6 +868,11 @@ export interface components {
              *     customer/order details behind this URL (ADR 0025).
              */
             shop_handoff_url?: string;
+            /**
+             * @description Where the customer will collect: a `zone_id` from the quote's `collection_points`.
+             *     Leave it out to use the quote's `collection_point` (ADR 0035).
+             */
+            collection_zone_id?: string;
         };
         Delivery: {
             /** @description Use with GET /v1/deliveries/{tracking_id}/track. */
@@ -903,7 +944,13 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /**
+         * @description How many to skip. To read a long list, add `limit` to it until you get fewer than
+         *     `limit` back.
+         */
+        Offset: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -915,11 +962,16 @@ export interface operations {
             query?: {
                 /** @description Filter by zone type. */
                 type?: components["schemas"]["ZoneType"];
-                /** @description Filter by town (ADR 0017). */
+                /** @description Filter by town (ADR 0017). Capitals, spaces, hyphens and apostrophes don't matter. */
                 town?: string;
-                /** @description Filter by county (ADR 0017). */
+                /** @description Filter by county (ADR 0017), matched like `town`. */
                 county?: string;
                 limit?: number;
+                /**
+                 * @description How many to skip. To read a long list, add `limit` to it until you get fewer than
+                 *     `limit` back.
+                 */
+                offset?: components["parameters"]["Offset"];
             };
             header?: never;
             path?: never;
@@ -966,9 +1018,17 @@ export interface operations {
     searchZones: {
         parameters: {
             query: {
-                /** @description Free-text query, e.g. "cbd", "nyeri", "rng". */
+                /**
+                 * @description Free text, e.g. "cbd", "nyeri", "rng". Capitals, spaces, hyphens and apostrophes
+                 *     don't matter, so "muranga" finds Murang'a.
+                 */
                 q: string;
                 limit?: number;
+                /**
+                 * @description How many to skip. To read a long list, add `limit` to it until you get fewer than
+                 *     `limit` back.
+                 */
+                offset?: components["parameters"]["Offset"];
             };
             header?: never;
             path?: never;
@@ -1046,7 +1106,7 @@ export interface operations {
                  *     included (ADR 0031).
                  */
                 origin_zone_id: string;
-                /** @description The customer's town. */
+                /** @description The customer's town. Capitals, spaces, hyphens and apostrophes don't matter. */
                 destination_town: string;
                 /** @description Filter to a single transport mode. */
                 mode?: components["schemas"]["ProviderType"];
@@ -1146,7 +1206,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "origin_zone_id": "ZONE_NBI_CBD_01",
-                 *       "destination_zone_id": "ZONE_NAKURU_CBD_01",
+                 *       "destination_town": "Nakuru",
                  *       "package_weight_kg": 2.5
                  *     }
                  */
@@ -1163,7 +1223,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "origin_zone_id": "ZONE_NBI_CBD_01",
-                     *       "destination_zone_id": "ZONE_NAKURU_CBD_01",
+                     *       "destination_town": "Nakuru",
                      *       "quotes": [
                      *         {
                      *           "quote_id": "qt_b1a56ce02d7345f398ee2c04",
@@ -1171,6 +1231,7 @@ export interface operations {
                      *           "provider_name": "Posta Kenya (EMS)",
                      *           "estimated_cost_kes": 320,
                      *           "estimated_time": "within 24 hours",
+                     *           "drop_off_type": "office_drop_off",
                      *           "drop_off_point": {
                      *             "zone_id": "ZONE_NAIROBI_CBD_01",
                      *             "name": "Nairobi GPO (Post Office)",
@@ -1181,20 +1242,29 @@ export interface operations {
                      *             "zone_id": "ZONE_NAKURU_CBD_01",
                      *             "name": "Nakuru Post Office",
                      *             "town": "Nakuru"
-                     *           }
+                     *           },
+                     *           "collection_points": [
+                     *             {
+                     *               "zone_id": "ZONE_NAKURU_CBD_01",
+                     *               "name": "Nakuru Post Office",
+                     *               "town": "Nakuru"
+                     *             }
+                     *           ]
                      *         }
                      *       ]
                      *     }
                      */
                     "application/json": {
                         origin_zone_id?: string;
+                        /** @description The place you sent. Absent if you sent only a town. */
                         destination_zone_id?: string;
+                        destination_town?: string;
                         quotes?: components["schemas"]["Quote"][];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description One or both zone IDs are unknown. */
+            /** @description A zone ID or the town is unknown. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1238,6 +1308,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             /** @description The quote_id is unknown, expired, or already booked. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The provider's own system did not take the booking (`provider_unavailable`).
+             *     Nothing was booked, so you can try the same quote again.
+             */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

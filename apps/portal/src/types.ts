@@ -27,6 +27,8 @@ export interface RateRow {
   cost_per_kg_kes: number;
   est_time: string;
   max_weight_kg: number | null;
+  collection_type?: string;
+  drop_off_type?: string;
   source: string;
 }
 

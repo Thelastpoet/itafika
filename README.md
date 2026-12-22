@@ -17,13 +17,13 @@ No key or account is needed.
 ```bash
 curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
   -H 'content-type: application/json' \
-  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
+  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_town":"Nakuru","package_weight_kg":2.5}'
 ```
 
 ```json
 {
   "origin_zone_id": "ZONE_NBI_CBD_01",
-  "destination_zone_id": "ZONE_NAKURU_CBD_01",
+  "destination_town": "Nakuru",
   "quotes": [
     {
       "quote_id": "qt_877c0c7b8e2f4c78b0e65ae9",
@@ -31,6 +31,7 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "provider_name": "Posta Kenya (EMS)",
       "estimated_cost_kes": 320,
       "estimated_time": "within 24 hours",
+      "drop_off_type": "office_drop_off",
       "drop_off_point": {
         "zone_id": "ZONE_NAIROBI_CBD_01",
         "name": "Nairobi GPO (Post Office)",
@@ -41,7 +42,14 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
         "zone_id": "ZONE_NAKURU_CBD_01",
         "name": "Nakuru Post Office",
         "town": "Nakuru"
-      }
+      },
+      "collection_points": [
+        {
+          "zone_id": "ZONE_NAKURU_CBD_01",
+          "name": "Nakuru Post Office",
+          "town": "Nakuru"
+        }
+      ]
     }
   ]
 }

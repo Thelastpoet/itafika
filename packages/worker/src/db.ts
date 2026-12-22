@@ -1,4 +1,4 @@
-import { canAdvanceTrackingStatus } from "@itafika/core";
+import { canAdvanceTrackingStatus, IGNORED_IN_NAMES, nameKey } from "@itafika/core";
 import type {
   ChangeLogEntry,
   Delivery,
@@ -8,7 +8,7 @@ import type {
   PhysicalTrackingStatus,
   Provider,
   Quote,
-  QuoteData,
+  QuoteRequest,
   Rate,
   SubmissionTarget,
   TrackingEvent,
@@ -40,6 +40,7 @@ interface RateRow {
   est_time: string;
   max_weight_kg: number | null;
   collection_type: Rate["collection_type"];
+  drop_off_type: NonNullable<Rate["drop_off_type"]>;
   source: string;
 }
 
@@ -53,11 +54,14 @@ interface ProviderRow {
   name: string;
   type: Provider["type"];
   reliability_score: number | null;
+  /** Package types separated by ";" (ADR 0037). */
+  not_accepted: string | null;
 }
 
 function toProvider(r: ProviderRow): Provider {
   const provider: Provider = { id: r.id, name: r.name, type: r.type };
   if (r.reliability_score !== null) provider.reliability_score = r.reliability_score;
+  if (r.not_accepted) provider.not_accepted = r.not_accepted.split(";");
   return provider;
 }
 
@@ -78,6 +82,17 @@ export interface QuoteRow {
   collection_point_zone_id: string | null;
   collection_point_name: string | null;
   collection_point_town: string | null;
+  /** The places the customer can choose from, as JSON (ADR 0035). */
+  collection_points: string | null;
+  drop_off_type: Quote["drop_off_type"] | null;
+}
+
+/** SQL for `nameKey()` of a column. */
+function nameKeySql(column: string): string {
+  return IGNORED_IN_NAMES.reduce(
+    (sql, character) => `replace(${sql}, '${character.replace("'", "''")}', '')`,
+    `lower(${column})`,
+  );
 }
 
 function toZone(r: ZoneRow): Zone {
@@ -100,6 +115,7 @@ function toQuote(r: QuoteRow): Quote {
     estimated_time: r.estimated_time,
   };
   if (r.reliability_score !== null) quote.reliability_score = r.reliability_score;
+  if (r.drop_off_type !== null) quote.drop_off_type = r.drop_off_type;
   if (r.drop_off_zone_id !== null && r.drop_off_name !== null) {
     quote.drop_off_point = { zone_id: r.drop_off_zone_id, name: r.drop_off_name };
     if (r.drop_off_town !== null) quote.drop_off_point.town = r.drop_off_town;
@@ -118,7 +134,7 @@ export interface ZoneFilters {
   county?: string;
 }
 
-export async function listZones(db: D1Database, filters: ZoneFilters, limit: number): Promise<Zone[]> {
+export async function listZones(db: D1Database, filters: ZoneFilters, limit: number, offset: number): Promise<Zone[]> {
   const clauses: string[] = [];
   const binds: (string | number)[] = [];
   if (filters.type) {
@@ -126,38 +142,41 @@ export async function listZones(db: D1Database, filters: ZoneFilters, limit: num
     binds.push(filters.type);
   }
   if (filters.town) {
-    clauses.push("town = ?");
-    binds.push(filters.town);
+    clauses.push(`${nameKeySql("town")} = ?`);
+    binds.push(nameKey(filters.town));
   }
   if (filters.county) {
-    clauses.push("county = ?");
-    binds.push(filters.county);
+    clauses.push(`${nameKeySql("county")} = ?`);
+    binds.push(nameKey(filters.county));
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")} ` : "";
   const { results } = await db
-    .prepare(`SELECT * FROM zones ${where}ORDER BY town, name LIMIT ?`)
-    .bind(...binds, limit)
+    .prepare(`SELECT * FROM zones ${where}ORDER BY town, name, id LIMIT ? OFFSET ?`)
+    .bind(...binds, limit, offset)
     .all<ZoneRow>();
   return results.map(toZone);
 }
 
-export async function searchZones(db: D1Database, q: string, limit: number): Promise<Zone[]> {
+export async function searchZones(db: D1Database, q: string, limit: number, offset: number): Promise<Zone[]> {
+  const key = nameKey(q);
+  if (key === "") return [];
   // instr() rather than LIKE: "%" and "_" in the search text stay literal, and long
   // text cannot hit D1's pattern-length limit.
   const { results } = await db
     .prepare(
-      `SELECT * FROM zones
-       WHERE instr(lower(name), lower(?1)) > 0 OR instr(lower(town), lower(?1)) > 0
+      `WITH keyed AS (SELECT *, ${nameKeySql("name")} AS name_key, ${nameKeySql("town")} AS town_key FROM zones)
+       SELECT id, name, type, town, county, lat, lng FROM keyed
+       WHERE instr(name_key, ?1) > 0 OR instr(town_key, ?1) > 0
        ORDER BY
          CASE
-           WHEN lower(name) = lower(?1) OR lower(town) = lower(?1) THEN 0
-           WHEN instr(lower(name), lower(?1)) = 1 OR instr(lower(town), lower(?1)) = 1 THEN 1
+           WHEN name_key = ?1 OR town_key = ?1 THEN 0
+           WHEN instr(name_key, ?1) = 1 OR instr(town_key, ?1) = 1 THEN 1
            ELSE 2
          END,
-         town, name
-       LIMIT ?2`,
+         town, name, id
+       LIMIT ?2 OFFSET ?3`,
     )
-    .bind(q, limit)
+    .bind(key, limit, offset)
     .all<ZoneRow>();
   return results.map(toZone);
 }
@@ -178,64 +197,51 @@ export async function listModes(db: D1Database): Promise<Mode[]> {
   });
 }
 
-export async function zonesExist(db: D1Database, ...ids: string[]): Promise<boolean> {
-  const unique = [...new Set(ids)];
-  const placeholders = unique.map(() => "?").join(",");
+/** Checks both ends of a route. The customer's end can be a place or only a town. */
+export async function findRoute(
+  db: D1Database,
+  { origin_zone_id, destination_zone_id, destination_town }: Pick<QuoteRequest, "origin_zone_id" | "destination_zone_id" | "destination_town">,
+): Promise<{ originExists: boolean; destinationTown: string | null }> {
+  const destination = destination_zone_id === undefined ? `${nameKeySql("town")} = ?2` : "id = ?2";
   const row = await db
-    .prepare(`SELECT count(*) AS n FROM zones WHERE id IN (${placeholders})`)
-    .bind(...unique)
-    .first<{ n: number }>();
-  return (row?.n ?? 0) === unique.length;
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM zones WHERE id = ?1) AS origin,
+              (SELECT town FROM zones WHERE ${destination} LIMIT 1) AS town`,
+    )
+    .bind(origin_zone_id, destination_zone_id ?? nameKey(destination_town ?? ""))
+    .first<{ origin: number; town: string | null }>();
+  return { originExists: row?.origin === 1, destinationTown: row?.town ?? null };
 }
 
 /**
- * Rates that start anywhere in the town of the place in ?1 (ADR 0031). A provider's own rate
- * from that exact place replaces its rates from the rest of the town.
+ * Rates that start anywhere in the town of the place in ?1 (ADR 0031), except those where the
+ * provider fetches the parcel, which count only from that exact place (ADR 0036). A provider's
+ * own office at that place replaces its offices in the rest of the town.
  */
 const RATES_FROM_TOWN = `
   SELECT * FROM rates
   WHERE origin_zone_id IN (SELECT id FROM zones WHERE town = (SELECT town FROM zones WHERE id = ?1))
     AND destination_zone_id <> ?1
-    AND (origin_zone_id = ?1 OR NOT EXISTS (
+    AND (origin_zone_id = ?1 OR (drop_off_type = 'office_drop_off' AND NOT EXISTS (
       SELECT 1 FROM rates AS own
       WHERE own.provider_id = rates.provider_id
         AND own.origin_zone_id = ?1
         AND own.destination_zone_id = rates.destination_zone_id
-    ))`;
+        AND own.drop_off_type = 'office_drop_off'
+    )))`;
 
-/** Every place in the town of the place in ?1, so an adapter can name where each rate starts. */
-const ZONES_IN_TOWN = "SELECT * FROM zones WHERE town = (SELECT town FROM zones WHERE id = ?1)";
-
-export async function loadQuoteData(
-  db: D1Database,
-  originZoneId: string,
-  destinationZoneId: string,
-): Promise<QuoteData & { zones: Zone[] }> {
-  const [ratesRes, providersRes, zonesRes] = await db.batch<RateRow | ProviderRow | ZoneRow>([
-    db.prepare(`${RATES_FROM_TOWN} AND destination_zone_id = ?2`).bind(originZoneId, destinationZoneId),
-    db.prepare("SELECT * FROM providers"),
-    db.prepare(`${ZONES_IN_TOWN} OR id = ?2`).bind(originZoneId, destinationZoneId),
-  ]);
-  return {
-    rates: (ratesRes.results as RateRow[]).map(toRate),
-    providers: (providersRes.results as ProviderRow[]).map(toProvider),
-    zones: (zonesRes.results as ZoneRow[]).map(toZone),
-  };
-}
-
-export interface CoverageData {
+export interface RouteData {
   zones: Zone[];
   rates: Rate[];
   providers: Provider[];
 }
 
-/**
- * Loads what discovery (/v1/options) needs into a town: the zones of both
- * towns (to name each end of a route), the rates between them, and the providers.
- */
-export async function loadCoverageData(db: D1Database, originZoneId: string, destinationTown: string): Promise<CoverageData> {
+/** Loads the places in both towns (to name each end of a route), the rates between them, and the providers. */
+export async function loadRoute(db: D1Database, originZoneId: string, destinationTown: string): Promise<RouteData> {
   const [zonesRes, ratesRes, providersRes] = await db.batch<ZoneRow | RateRow | ProviderRow>([
-    db.prepare(`${ZONES_IN_TOWN} OR town = ?2 ORDER BY name`).bind(originZoneId, destinationTown),
+    db
+      .prepare("SELECT * FROM zones WHERE town = (SELECT town FROM zones WHERE id = ?1) OR town = ?2 ORDER BY name")
+      .bind(originZoneId, destinationTown),
     db
       .prepare(`${RATES_FROM_TOWN} AND destination_zone_id IN (SELECT id FROM zones WHERE town = ?2)`)
       .bind(originZoneId, destinationTown),
@@ -251,41 +257,42 @@ export async function loadCoverageData(db: D1Database, originZoneId: string, des
 export async function persistQuotes(
   db: D1Database,
   quotes: PersistableQuote[],
-  originZoneId: string,
-  destinationZoneId: string,
-  weightKg: number,
+  request: QuoteRequest,
   createdAt: string,
   expiresAt: string,
 ): Promise<void> {
   if (quotes.length === 0) return;
   await db.batch(
-    quotes.map(({ quote: q, provider_id }) =>
-      db
-        .prepare(
-          "INSERT INTO quotes (quote_id, provider_id, provider_type, provider_name, estimated_cost_kes, estimated_time, reliability_score, origin_zone_id, destination_zone_id, package_weight_kg, created_at, expires_at, collection_type, collection_point_zone_id, collection_point_name, collection_point_town, drop_off_zone_id, drop_off_name, drop_off_town) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        )
-        .bind(
-          q.quote_id,
-          provider_id,
-          q.provider_type,
-          q.provider_name,
-          q.estimated_cost_kes,
-          q.estimated_time,
-          q.reliability_score ?? null,
-          originZoneId,
-          destinationZoneId,
-          weightKg,
-          createdAt,
-          expiresAt,
-          q.collection_type ?? null,
-          q.collection_point?.zone_id ?? null,
-          q.collection_point?.name ?? null,
-          q.collection_point?.town ?? null,
-          q.drop_off_point?.zone_id ?? null,
-          q.drop_off_point?.name ?? null,
-          q.drop_off_point?.town ?? null,
-        ),
-    ),
+    quotes.map(({ quote: q, provider_id }) => {
+      const row: Record<string, string | number | null> = {
+        quote_id: q.quote_id,
+        provider_id,
+        provider_type: q.provider_type,
+        provider_name: q.provider_name,
+        estimated_cost_kes: q.estimated_cost_kes,
+        estimated_time: q.estimated_time,
+        reliability_score: q.reliability_score ?? null,
+        origin_zone_id: request.origin_zone_id,
+        // A shop that sent only a town gets quotes that always name a collection point.
+        destination_zone_id: request.destination_zone_id ?? q.collection_point!.zone_id,
+        package_weight_kg: request.package_weight_kg,
+        created_at: createdAt,
+        expires_at: expiresAt,
+        collection_type: q.collection_type ?? null,
+        collection_point_zone_id: q.collection_point?.zone_id ?? null,
+        collection_point_name: q.collection_point?.name ?? null,
+        collection_point_town: q.collection_point?.town ?? null,
+        collection_points: q.collection_points ? JSON.stringify(q.collection_points) : null,
+        drop_off_type: q.drop_off_type ?? null,
+        drop_off_zone_id: q.drop_off_point?.zone_id ?? null,
+        drop_off_name: q.drop_off_point?.name ?? null,
+        drop_off_town: q.drop_off_point?.town ?? null,
+      };
+      const columns = Object.keys(row);
+      return db
+        .prepare(`INSERT INTO quotes (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+        .bind(...Object.values(row));
+    }),
   );
 }
 
@@ -401,6 +408,10 @@ export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookin
         .bind(trackingId, now),
       ...handoffStatements,
       syncDeliveryStatus(db, trackingId),
+      // The customer may have chosen another of the quote's places (ADR 0035).
+      db
+        .prepare("UPDATE quotes SET collection_point_zone_id = ?, collection_point_name = ?, collection_point_town = ? WHERE quote_id = ?")
+        .bind(quoteRow.collection_point_zone_id, quoteRow.collection_point_name, quoteRow.collection_point_town, request.quote_id),
     ]);
   } catch (error) {
     if (isUniqueViolation(error)) return null;

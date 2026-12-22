@@ -23,10 +23,17 @@ const text = (value: unknown) => (value === null || value === undefined ? "" : S
 const RATE_FIELDS: Array<[label: string, show: (rate: RateRow) => string]> = [
   ["Price", (rate) => priceText(rate.base_cost_kes, rate.cost_per_kg_kes)],
   ["Time", (rate) => rate.est_time],
+  ["Sending", (rate) => (rate.drop_off_type === "shop_pickup" ? "fetched from the sender" : "taken to the office")],
   ["Collection", (rate) => collectionText(rate)],
 ];
 
-function collectionText(rate: RateRow & { collection_type?: unknown }): string {
+/** What approving would change. Anything the suggestion leaves out stays as it is. */
+function changedFields(current: RateRow, suggested: RateRow): string[] {
+  const after = { ...current, ...suggested };
+  return RATE_FIELDS.filter(([, show]) => show(current) !== show(after)).map(([label, show]) => `${label}: ${show(current)} → ${show(after)}`);
+}
+
+function collectionText(rate: RateRow): string {
   return rate.collection_type === "door_delivery" ? "brought to the door" : "collected at the office";
 }
 
@@ -114,11 +121,11 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
     lines: [
       transporter?.name ?? rate.provider_id,
       from && to && from.town !== to.town ? `From ${from.name} to ${to.name}` : "",
-      [rate.est_time, weightText(rate.max_weight_kg), collectionText(rate)].filter(Boolean).join(", "),
+      [rate.est_time, weightText(rate.max_weight_kg), rate.drop_off_type === "shop_pickup" ? "fetched from the sender" : "", collectionText(rate)].filter(Boolean).join(", "),
     ].filter(Boolean),
     changes:
       submission.operation === "update" && current
-        ? RATE_FIELDS.filter(([, show]) => show(current) !== show(rate)).map(([label, show]) => `${label}: ${show(current)} → ${show(rate)}`)
+        ? changedFields(current, rate)
         : [],
     others: [...new Set(alike
       .sort((a, b) => a.base_cost_kes - b.base_cost_kes)

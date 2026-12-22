@@ -12,6 +12,7 @@ const values = {
   cost_per_kg_kes: "0",
   est_time: " 3 hours ",
   max_weight_kg: "",
+  drop_off_type: "office_drop_off",
   collection_type: "office_pickup",
   source: " desk call ",
 };

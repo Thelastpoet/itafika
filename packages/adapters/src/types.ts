@@ -18,16 +18,26 @@ export type ProviderInfo = Provider;
  * `collection_point` is optional: for office pickup it is the place the recipient
  * collects, which a live provider may declare specifically (its named office). An
  * adapter that omits it for an office pickup lets the consumer fall back to the
- * route's destination zone. `drop_off_point` is where the shop takes the parcel (ADR 0032).
+ * route's destination zone. `collection_points` lists every place where the recipient can
+ * collect on the same terms (ADR 0035). `drop_off_point` is where the shop takes the parcel
+ * (ADR 0032); leave it out when the provider fetches it (ADR 0036).
  */
 export type ProviderQuote = Pick<
   QuoteOption,
-  "estimated_cost_kes" | "estimated_time" | "reliability_score" | "drop_off_point" | "collection_type" | "collection_point"
+  | "estimated_cost_kes"
+  | "estimated_time"
+  | "reliability_score"
+  | "drop_off_type"
+  | "drop_off_point"
+  | "collection_type"
+  | "collection_point"
+  | "collection_points"
 >;
 
 export interface BookingOrder {
   quote_id: string;
   origin_zone_id: string;
+  /** Where the parcel ends: the place the customer collects from, or the place they live. */
   destination_zone_id: string;
   shop_order_ref: string;
   shop_handoff_url?: string;
@@ -61,7 +71,8 @@ export interface ProviderCoverage {
 
 export interface LogisticsProviderInterface {
   readonly info: ProviderInfo;
-  quote(request: QuoteRequest): Promise<ProviderQuote | null>;
+  /** One quote for each set of terms the provider offers, or null if it doesn't serve the route. */
+  quote(request: QuoteRequest): Promise<ProviderQuote | ProviderQuote[] | null>;
   book(order: BookingOrder): Promise<BookingResult>;
   track?(providerRef: string): Promise<TrackingStatus>;
   /** Optional discovery (ADR 0017). Adapters that don't implement it don't appear in /v1/options. */

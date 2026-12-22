@@ -4,6 +4,7 @@ import {
   type DeliveryRequest,
   type ProviderAccount,
   type ProviderBookingStatus,
+  type QuoteRequest,
   type SubmissionCreateRequest,
   type SubmissionOperation,
   type SubmissionStatus,
@@ -57,6 +58,7 @@ import {
   NOTE_MAX_LENGTH,
   parseShopHandoffUrl,
   parseShopOrderRef,
+  parseOffset,
   parseText,
 } from "./validation.js";
 
@@ -66,6 +68,7 @@ const SUBMISSION_STATUSES: readonly SubmissionStatus[] = ["pending", "approved",
 const PROVIDER_BOOKING_STATUSES: readonly ProviderBookingStatus[] = ["pending", "accepted", "rejected", "expired"];
 const SUBMISSION_SOURCE_MAX_LENGTH = 500;
 const SUBMITTED_BY_MAX_LENGTH = 120;
+const PACKAGE_TYPE_MAX_LENGTH = 60;
 
 const json = (data: unknown, status = 200): Response => Response.json(data, { status });
 
@@ -140,16 +143,29 @@ async function asProvider(
 }
 
 async function handleQuotes(request: Request, env: Env): Promise<Response> {
-  const { origin_zone_id, destination_zone_id, package_weight_kg } = await readBody(request);
-  if (typeof origin_zone_id !== "string" || typeof destination_zone_id !== "string") {
-    throw new InvalidRequest("origin_zone_id and destination_zone_id are required");
+  const body = await readBody(request);
+  const { origin_zone_id, package_weight_kg } = body;
+  const destination_zone_id = body.destination_zone_id ?? undefined;
+  const destination_town = body.destination_town ?? undefined;
+  const package_type = body.package_type ?? undefined;
+  if (typeof origin_zone_id !== "string") throw new InvalidRequest("origin_zone_id is required");
+  if ((destination_zone_id === undefined) === (destination_town === undefined)) {
+    throw new InvalidRequest("send either destination_zone_id or destination_town");
+  }
+  if (typeof (destination_zone_id ?? destination_town) !== "string") {
+    throw new InvalidRequest("destination_zone_id and destination_town must be text");
   }
   if (typeof package_weight_kg !== "number" || !Number.isFinite(package_weight_kg) || package_weight_kg <= 0) {
     throw new InvalidRequest("package_weight_kg must be a positive number");
   }
 
-  const result = await createQuotes(env.itafika, { origin_zone_id, destination_zone_id, package_weight_kg });
-  if (!result.ok) return fail("not_found", "One or both zone IDs are unknown", 404);
+  const quoteRequest: QuoteRequest = { origin_zone_id, package_weight_kg };
+  if (destination_zone_id !== undefined) quoteRequest.destination_zone_id = destination_zone_id as string;
+  else quoteRequest.destination_town = destination_town as string;
+  if (package_type !== undefined) quoteRequest.package_type = requireText(package_type, "package_type", PACKAGE_TYPE_MAX_LENGTH);
+
+  const result = await createQuotes(env, quoteRequest);
+  if (!result.ok) return fail("not_found", "A zone ID or the town is unknown", 404);
   return json(result.body);
 }
 
@@ -168,9 +184,20 @@ async function handleCreateDelivery(request: Request, env: Env): Promise<Respons
     booking.shop_handoff_url = url;
   }
 
-  const delivery = await bookDelivery(env.itafika, booking);
-  if (!delivery) return fail("not_found", "The quote_id is unknown, expired, or already booked", 404);
-  return json(delivery, 201);
+  if (body.collection_zone_id !== undefined && body.collection_zone_id !== null) {
+    booking.collection_zone_id = requireText(body.collection_zone_id, "collection_zone_id", 200);
+  }
+
+  const result = await bookDelivery(env, booking);
+  if (result.ok) return json(result.delivery, 201);
+  switch (result.reason) {
+    case "not_found":
+      return fail("not_found", "The quote_id is unknown, expired, or already booked", 404);
+    case "unknown_collection_point":
+      throw new InvalidRequest("collection_zone_id must be one of the quote's collection_points");
+    case "provider_unavailable":
+      return fail("provider_unavailable", "The transporter's system did not take the booking. Try again.", 502);
+  }
 }
 
 async function handleCreateTrackingEvent(request: Request, env: Env, trackingId: string): Promise<Response> {
@@ -266,13 +293,14 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   const db = env.itafika;
   const query = (name: string) => url.searchParams.get(name) || undefined;
   const limit = clampLimit(url.searchParams.get("limit"));
+  const offset = parseOffset(url.searchParams.get("offset"));
 
   switch (url.pathname) {
     case "/v1/zones":
       return await route(method, {
         GET: async () =>
           json({
-            zones: await listZones(db, { type: query("type") as ZoneType | undefined, town: query("town"), county: query("county") }, limit),
+            zones: await listZones(db, { type: query("type") as ZoneType | undefined, town: query("town"), county: query("county") }, limit, offset),
           }),
       });
     case "/v1/zones/search":
@@ -280,7 +308,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         GET: async () => {
           const q = query("q")?.trim();
           if (!q) throw new InvalidRequest("query parameter q is required");
-          return json({ zones: await searchZones(db, q, limit) });
+          return json({ zones: await searchZones(db, q, limit, offset) });
         },
       });
     case "/v1/freshness":
@@ -307,7 +335,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
             const originZoneId = query("origin_zone_id");
             const destinationTown = query("destination_town");
             if (!originZoneId || !destinationTown) throw new InvalidRequest("origin_zone_id and destination_town are required");
-            return json(await listOptions(db, originZoneId, destinationTown, query("mode")));
+            return json(await listOptions(env, originZoneId, destinationTown, query("mode")));
           }),
       });
     case "/v1/quotes":

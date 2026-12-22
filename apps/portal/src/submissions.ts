@@ -60,6 +60,7 @@ export function rateDraft(values: RateFormValues, listed: readonly ListedPrice[]
       cost_per_kg_kes: Number(values.cost_per_kg_kes),
       est_time: values.est_time.trim(),
       max_weight_kg: weightLimit(values.max_weight_kg),
+      drop_off_type: values.drop_off_type,
       collection_type: values.collection_type,
       source,
     },

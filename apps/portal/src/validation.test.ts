@@ -20,6 +20,7 @@ describe("validateRateForm", () => {
         cost_per_kg_kes: "",
         est_time: "",
         max_weight_kg: "",
+        drop_off_type: "",
         collection_type: "",
         source: "",
       }),
@@ -30,6 +31,7 @@ describe("validateRateForm", () => {
       base_cost_kes: "Enter a whole number, 0 or more.",
       cost_per_kg_kes: "Enter a whole number, 0 or more.",
       est_time: "Say how long it takes.",
+      drop_off_type: "Choose how they get the parcel.",
       collection_type: "Choose how the customer gets the parcel.",
       source: "Tell us how you know this.",
     });
@@ -45,6 +47,7 @@ describe("validateRateForm origin vs destination", () => {
     cost_per_kg_kes: "0",
     est_time: "3 hours",
     max_weight_kg: "",
+    drop_off_type: "office_drop_off",
     collection_type: "office_pickup",
     source: "desk call",
   };

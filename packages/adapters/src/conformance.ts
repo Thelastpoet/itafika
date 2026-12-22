@@ -12,7 +12,7 @@ import type { QuoteRequest } from "@itafika/core";
  * and gets the contract's correctness rules checked for free:
  *
  * - `quote()` returns `null` for routes the provider does not serve
- * - a served `quote()` has an integer KES cost and a non-empty human-readable time
+ * - every quote for a served route has an integer KES cost and a non-empty human-readable time
  * - `book()` returns a non-empty provider ref and a universal status
  * - `track()`, when implemented, also maps only to a universal status
  * - `ProviderInfo` is well-formed; `reliability_score`, when asserted, is in [0, 1] (ADR 0021)
@@ -53,19 +53,21 @@ export function describeAdapterConformance(label: string, options: AdapterConfor
     });
 
     it("quote() returns a well-formed quote for a served route", async () => {
-      const quote = await makeAdapter().quote(servedRequest);
-      expect(quote).not.toBeNull();
-      if (quote === null) return;
+      const quotes = [(await makeAdapter().quote(servedRequest)) ?? []].flat();
+      expect(quotes.length).toBeGreaterThan(0);
 
-      expect(Number.isInteger(quote.estimated_cost_kes)).toBe(true);
-      expect(quote.estimated_cost_kes).toBeGreaterThanOrEqual(0);
-      expect(typeof quote.estimated_time).toBe("string");
-      expect(quote.estimated_time.length).toBeGreaterThan(0);
-      // A conformant adapter declares how the parcel is handed over (ADR 0016).
-      expect(["office_pickup", "door_delivery"]).toContain(quote.collection_type);
-      if (quote.reliability_score !== undefined) {
-        expect(quote.reliability_score).toBeGreaterThanOrEqual(0);
-        expect(quote.reliability_score).toBeLessThanOrEqual(1);
+      for (const quote of quotes) {
+        expect(Number.isInteger(quote.estimated_cost_kes)).toBe(true);
+        expect(quote.estimated_cost_kes).toBeGreaterThanOrEqual(0);
+        expect(typeof quote.estimated_time).toBe("string");
+        expect(quote.estimated_time.length).toBeGreaterThan(0);
+        // A conformant adapter declares how the parcel is handed over (ADR 0016).
+        expect(["office_pickup", "door_delivery"]).toContain(quote.collection_type);
+        if (quote.collection_points !== undefined) expect(quote.collection_points).toContainEqual(quote.collection_point);
+        if (quote.reliability_score !== undefined) {
+          expect(quote.reliability_score).toBeGreaterThanOrEqual(0);
+          expect(quote.reliability_score).toBeLessThanOrEqual(1);
+        }
       }
     });
 

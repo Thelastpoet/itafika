@@ -10,7 +10,7 @@ Every place where a parcel can be sent from or collected.
 
 | Column | Type | Notes |
 |--------|------|-------|
-| `id` | string | A unique ID. Format: `ZONE_<TOWN>_<KIND>_<number>`, e.g. `ZONE_NAKURU_CBD_01`. Once assigned, it is never changed. |
+| `id` | string | A unique ID. Format: `ZONE_<TOWN>_<KIND>_<number>`, e.g. `ZONE_NAKURU_CBD_01`. Once assigned, it is never changed. In your own copy, use any letters, numbers, `-` and `_`, up to 100 characters. |
 | `name` | string | Name of the place, e.g. `RNG Plaza`, `Nyeri Main Stage`. |
 | `type` | enum | `cbd_hub`, `stage`, or `residential_area`. |
 | `town` | string | Town or city, e.g. `Nairobi`, `Nyeri`. |
@@ -18,7 +18,7 @@ Every place where a parcel can be sent from or collected.
 | `lat` | number | Latitude (optional for stages). |
 | `lng` | number | Longitude (optional for stages). |
 
-**ID rules:** for TOWN, use the town's name in capitals without spaces, e.g. `NAKURU` or `ATHIRIVER`. For KIND, use `CBD`, `STG` (stage), or `RES` (residential). The number has 2 to 6 digits; places added through the website get a random 6-digit one, so two people never pick the same ID. The first zones used short codes (`ZONE_NBI_CBD_01`) or `ZONE_<TOWN>_MAIN`; those that remain keep their IDs.
+**ID rules for Itafika's own list:** for TOWN, use the town's name in capitals without spaces, e.g. `NAKURU` or `ATHIRIVER`. For KIND, use `CBD`, `STG` (stage), or `RES` (residential). The number has 2 to 6 digits; places added through the website get a random 6-digit one, so two people never pick the same ID. The first zones used short codes (`ZONE_NBI_CBD_01`) or `ZONE_<TOWN>_MAIN`; those that remain keep their IDs.
 
 ## `providers.csv`: providers
 
@@ -28,6 +28,7 @@ Every place where a parcel can be sent from or collected.
 | `name` | string | Name shown to customers, e.g. `Mololine Sacco`. |
 | `type` | string | Transport mode ID (from `modes.csv`), e.g. `matatu_sacco`. |
 | `reliability_score` | number | **Optional.** From 0 to 1. It is an opinion, so leave it blank if unsure (ADR 0021). |
+| `not_accepted` | string | **Optional.** What it refuses to carry, separated by `;`, e.g. `electronics;liquids`. Blank means we don't know (ADR 0037). |
 
 ## `modes.csv`: transport modes
 
@@ -49,13 +50,14 @@ One row for each transporter, start, destination and weight limit.
 | Column | Type | Notes |
 |--------|------|-------|
 | `provider_id` | string | The ID of the provider. |
-| `origin_zone_id` | string | The office that takes the parcel in. Quotes show it to the shop. Shops anywhere in the same town get this price. |
-| `destination_zone_id` | string | Where the parcel ends. |
+| `origin_zone_id` | string | The office that takes the parcel in. Quotes show it to the shop. Shops anywhere in the same town get this price. For `shop_pickup`, the exact place where the parcel is fetched. |
+| `destination_zone_id` | string | Where the parcel ends. For `office_pickup`, customers anywhere in the same town are offered it. For `door_delivery`, only that place. |
 | `base_cost_kes` | integer | Starting price in KES. |
 | `cost_per_kg_kes` | integer | Extra cost for every kg. Use `0` for flat-rate. |
 | `est_time` | string | How long it takes, e.g. `45 mins`, `3 hours`, `next day`. |
 | `max_weight_kg` | number | The heaviest parcel at this price. Leave blank if there's no limit. |
 | `collection_type` | enum | `office_pickup` or `door_delivery`. |
+| `drop_off_type` | enum | **Optional.** `office_drop_off` if the shop takes the parcel to them, or `shop_pickup` if they come for it. Blank means `office_drop_off` (ADR 0036). |
 | `source` | string | How the price is known, e.g. `Asked at the Nyeri stage, December 2026`. |
 
 **How prices are calculated:** `Total Cost = base_cost + (weight rounded up to a whole kg * cost_per_kg)`, rounded to the nearest 10 KES.

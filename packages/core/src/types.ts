@@ -4,6 +4,7 @@ export type ZoneType = components["schemas"]["ZoneType"];
 export type ProviderType = components["schemas"]["ProviderType"];
 export type Mode = components["schemas"]["Mode"];
 export type CollectionType = components["schemas"]["CollectionType"];
+export type DropOffType = components["schemas"]["DropOffType"];
 export type CollectionPoint = components["schemas"]["CollectionPoint"];
 export type DeliveryOption = components["schemas"]["DeliveryOption"];
 export type Coordinates = components["schemas"]["Coordinates"];
@@ -44,6 +45,8 @@ export interface Provider {
   type: ProviderType;
   /** Asserted, not measured; omit when there is no basis for a value (ADR 0021). */
   reliability_score?: number;
+  /** Package types the provider refuses (ADR 0037). */
+  not_accepted?: readonly string[];
 }
 
 export interface Rate {
@@ -55,12 +58,9 @@ export interface Rate {
   est_time: string;
   max_weight_kg?: number;
   collection_type: CollectionType;
+  /** Left out, the shop takes the parcel to the provider (ADR 0036). */
+  drop_off_type?: DropOffType;
   source: string;
 }
 
 export type QuoteOption = Omit<Quote, "quote_id">;
-
-export interface QuoteData {
-  rates: readonly Rate[];
-  providers: readonly Provider[];
-}

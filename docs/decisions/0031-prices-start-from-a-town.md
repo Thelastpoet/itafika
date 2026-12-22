@@ -1,6 +1,6 @@
 # ADR 0031: A price counts for the whole town it starts in
 
-**Status:** Accepted
+**Status:** Partly replaced by [0035](0035-one-call-for-the-whole-town.md) and [0036](0036-who-brings-the-parcel.md)
 **Date:** 2026-12-22
 
 ## Context

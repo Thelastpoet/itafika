@@ -63,6 +63,31 @@ describe("aggregateQuotes", () => {
     ]);
   });
 
+  it("leaves out a provider that doesn't answer in time", async () => {
+    const results = await aggregateQuotes(
+      [
+        provider("silent", { quote: () => new Promise(() => {}) }),
+        provider("quick", { quote: async () => ({ estimated_cost_kes: 300, estimated_time: "today", collection_type: "office_pickup" }) }),
+      ],
+      request,
+      20,
+    );
+    expect(results.map((result) => result.provider_id)).toEqual(["quick"]);
+  });
+
+  it("offers no door delivery for a town alone, because it doesn't say whose door", async () => {
+    const both = provider("both", {
+      quote: async () => [
+        { estimated_cost_kes: 200, estimated_time: "today", collection_type: "door_delivery" },
+        { estimated_cost_kes: 300, estimated_time: "today", collection_type: "office_pickup", collection_point: { zone_id: "A", name: "A" } },
+      ],
+    });
+    const { destination_zone_id: _, ...rest } = request;
+    const costs = async (to: object) => (await aggregateQuotes([both], { ...rest, ...to })).map((option) => option.estimated_cost_kes);
+    expect(await costs({ destination_town: "Eldoret" })).toEqual([300]);
+    expect(await costs({ destination_zone_id: "ZONE_ELD_MAIN" })).toEqual([200, 300]);
+  });
+
   it("sorts cheapest first, then reliability descending", async () => {
     const results = await aggregateQuotes(
       [
