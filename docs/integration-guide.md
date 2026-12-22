@@ -40,7 +40,7 @@ curl "https://itafika-api.emcie4.workers.dev/v1/zones/search?q=Nakuru"
 ```json
 {
   "zones": [
-    { "id": "ZONE_NKR_MAIN", "name": "Nakuru Main Stage", "type": "stage", "town": "Nakuru" }
+    { "id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "type": "cbd_hub", "town": "Nakuru", "county": "Nakuru" }
   ]
 }
 ```
@@ -54,29 +54,22 @@ Send the origin, destination, and package weight to `POST /v1/quotes`:
 ```bash
 curl -X POST https://itafika-api.emcie4.workers.dev/v1/quotes \
   -H 'content-type: application/json' \
-  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NKR_MAIN","package_weight_kg":2.5}'
+  -d '{"origin_zone_id":"ZONE_NBI_CBD_01","destination_zone_id":"ZONE_NAKURU_CBD_01","package_weight_kg":2.5}'
 ```
 
 ```json
 {
   "origin_zone_id": "ZONE_NBI_CBD_01",
-  "destination_zone_id": "ZONE_NKR_MAIN",
+  "destination_zone_id": "ZONE_NAKURU_CBD_01",
   "quotes": [
     {
       "quote_id": "qt_3eb593ca03cd42dcaa570780",
-      "provider_type": "matatu_sacco",
-      "provider_name": "Mololine Sacco",
-      "estimated_cost_kes": 400,
-      "estimated_time": "3 hours",
-      "reliability_score": 0.98
-    },
-    {
-      "quote_id": "qt_48ffc22da7444a61bc38b97d",
       "provider_type": "national_courier",
-      "provider_name": "G4S Courier",
-      "estimated_cost_kes": 770,
-      "estimated_time": "next day",
-      "reliability_score": 0.99
+      "provider_name": "Posta Kenya (EMS)",
+      "estimated_cost_kes": 320,
+      "estimated_time": "within 24 hours",
+      "collection_type": "office_pickup",
+      "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
     }
   ]
 }
@@ -89,9 +82,11 @@ Quotes are shown with the cheapest options first. Each option includes:
 | `quote_id` | Use this ID to book the delivery. It expires after 24 hours. |
 | `provider_type` | The type of delivery (e.g., boda, matatu, courier). |
 | `provider_name` | The name of the company to show the customer. |
-| `estimated_cost_kes` | The price in Kenya Shillings. |
+| `estimated_cost_kes` | The price in Kenya Shillings. Weight is rounded up to a whole kg. |
 | `estimated_time` | How long it will take (e.g., "3 hours", "next day"). |
-| `reliability_score` | A score from 0 to 1 showing how reliable this provider is. |
+| `collection_type` | `office_pickup` (the customer collects) or `door_delivery`. |
+| `collection_point` | For `office_pickup`, the stage or office where the customer collects. |
+| `reliability_score` | A score from 0 to 1 suggested by the community, not measured. Left out when unknown. |
 
 If the `quotes` list is empty, it means we don't have a provider for that route yet. You should show a "no delivery options" message to the customer.
 
@@ -113,7 +108,10 @@ curl -X POST https://itafika-api.emcie4.workers.dev/v1/deliveries \
 {
   "tracking_id": "trk_85ddbd2f2a6b492b9db48f8eb2515ce4",
   "status": "booking_requested",
-  ...
+  "quote": { "quote_id": "qt_3eb593ca03cd42dcaa570780", "provider_name": "Posta Kenya (EMS)", "...": "..." },
+  "shop_order_ref": "ORDER-12345",
+  "shop_handoff_url": "https://shop.example.com/delivery-handoff/ORDER-12345",
+  "created_at": "2026-06-09T07:52:36.261Z"
 }
 ```
 
@@ -142,7 +140,9 @@ curl https://itafika-api.emcie4.workers.dev/v1/deliveries/trk_85ddbd2f2a6b492b9d
 }
 ```
 
-Delivery state uses one universal status flow:
+A provider that uses the Itafika portal has 24 hours to accept the booking; if it does not, the delivery is cancelled and you can request a new quote. Any other provider has to be asked outside Itafika. The delivery stays `booking_requested` until you record the answer with `POST /v1/deliveries/{tracking_id}/events`: send `booking_confirmed` when the provider accepts, or `delivery_cancelled` if it does not.
+
+Delivery state uses one universal status flow. It never moves backwards, some steps may be skipped, and a delivery can only be cancelled before pickup:
 
 | Status | Meaning |
 |---|---|
@@ -164,6 +164,9 @@ Check the HTTP status and the `error.code`:
 | Bad request | `400` | `error.code: invalid_request` |
 | Unknown location ID | `404` | Use the search API to find the correct ID first. |
 | Expired or already used quote | `404` | Get a new quote and book again. |
+| Update to a booking the provider has not answered | `409` | `error.code: invalid_task_state` |
+| Suggestions sent too quickly | `429` | `error.code: rate_limited`. Wait a minute. |
+| Status that cannot follow the current one | `409` | `error.code: invalid_status_transition` |
 | No delivery options found | `200` | This is not an error. The `quotes` list will just be empty. |
 
 ## Customizing

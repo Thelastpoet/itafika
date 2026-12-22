@@ -204,18 +204,25 @@ describe("deliveries", () => {
 		return body.quotes[0]!.quote_id;
 	}
 
-	const baseDeliveryBody = (quote_id: string, extra: Record<string, unknown> = {}) => ({
+	const baseDeliveryBody = (quote_id: string) => ({
 		quote_id,
 		shop_order_ref: "ORDER-12345",
 		shop_handoff_url: "https://shop.example.com/delivery-handoff/ORDER-12345",
-		sender: { name: "Asha Mwangi", phone: "+254712345678" },
-		recipient: { name: "John Otieno", phone: "+254723456789" },
-		...extra,
 	});
+
+	/** The shop calls the provider, then records that it accepted. */
+	const confirm = async (trackingId: string) => {
+		const res = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${trackingId}/events`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ status: "booking_confirmed" }),
+		});
+		expect(res.status).toBe(201);
+	};
 
 	it("books a quote and then tracks it", async () => {
 		const quote_id = await bookableQuoteId();
-		const created = await json(baseDeliveryBody(quote_id, { package_description: "Sealed apparel box, 2.5kg" }));
+		const created = await json(baseDeliveryBody(quote_id));
 		expect(created.status).toBe(201);
 		const delivery = (await created.json()) as {
 			tracking_id: string;
@@ -233,41 +240,9 @@ describe("deliveries", () => {
 		expect(tracked.status).toBe(200);
 		const body = (await tracked.json()) as { tracking_id: string; status: string; history: { status: string }[] };
 		expect(body.tracking_id).toBe(delivery.tracking_id);
-		expect(body.status).toBe("package_picked");
-		expect(body.history.map((e) => e.status)).toEqual(["booking_requested", "booking_confirmed", "package_picked"]);
-	});
-
-	it("captures and echoes handover instructions and collection identity", async () => {
-		const quote_id = await bookableQuoteId();
-		const created = await json(
-			baseDeliveryBody(quote_id, {
-				recipient: { name: "John Otieno", phone: "+254723456789", id_number: "12345678" },
-				instructions: "Call before handover; give to Achieng (sister).",
-				alternate_collector: { name: "Achieng Otieno", phone: "+254700111222", id_number: "87654321" },
-			}),
-		);
-		expect(created.status).toBe(201);
-		const delivery = (await created.json()) as { tracking_id: string };
-
-		// legacy handover fields are persisted as compatibility data, but the public
-		// delivery response stays shop-reference based.
-		const row = await env.itafika
-			.prepare("SELECT instructions, recipient_id_number, alternate_collector_name, alternate_collector_id_number FROM deliveries WHERE tracking_id = ?")
-			.bind(delivery.tracking_id)
-			.first<{ instructions: string; recipient_id_number: string; alternate_collector_name: string; alternate_collector_id_number: string }>();
-		expect(row?.instructions).toBe("Call before handover; give to Achieng (sister).");
-		expect(row?.recipient_id_number).toBe("12345678");
-		expect(row?.alternate_collector_name).toBe("Achieng Otieno");
-		expect(row?.alternate_collector_id_number).toBe("87654321");
-	});
-
-	it("rejects a malformed alternate_collector", async () => {
-		const quote_id = await bookableQuoteId();
-		const res = await json({
-			...baseDeliveryBody(quote_id),
-			alternate_collector: { name: "No Phone" },
-		});
-		expect(res.status).toBe(400);
+		// Nobody has confirmed or collected anything yet, so tracking must not claim it.
+		expect(body.status).toBe("booking_requested");
+		expect(body.history.map((e) => e.status)).toEqual(["booking_requested"]);
 	});
 
 	it("books through the provider adapter and records its ref and event source", async () => {
@@ -298,6 +273,7 @@ describe("deliveries", () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
 		const delivery = (await created.json()) as { tracking_id: string };
+		await confirm(delivery.tracking_id);
 
 		await env.itafika
 			.prepare("UPDATE deliveries SET status = ? WHERE tracking_id = ?")
@@ -315,7 +291,6 @@ describe("deliveries", () => {
 		expect(body.history.map((event) => event.status)).toEqual([
 			"booking_requested",
 			"booking_confirmed",
-			"package_picked",
 			"in_transit",
 		]);
 	});
@@ -324,6 +299,7 @@ describe("deliveries", () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
 		const delivery = (await created.json()) as { tracking_id: string };
+		await confirm(delivery.tracking_id);
 
 		const updated = await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${delivery.tracking_id}/events`, {
 			method: "POST",
@@ -336,16 +312,16 @@ describe("deliveries", () => {
 		expect(body.history.map((event) => event.status)).toEqual([
 			"booking_requested",
 			"booking_confirmed",
-			"package_picked",
 			"in_transit",
 		]);
-		expect(body.history[3]?.note).toBe("Loaded onto upcountry parcel van");
+		expect(body.history[2]?.note).toBe("Loaded onto upcountry parcel van");
 	});
 
 	it("rejects backward manual status transitions", async () => {
 		const quote_id = await bookableQuoteId();
 		const created = await json(baseDeliveryBody(quote_id));
 		const delivery = (await created.json()) as { tracking_id: string };
+		await confirm(delivery.tracking_id);
 
 		await SELF.fetch(`https://api.itafika.dev/v1/deliveries/${delivery.tracking_id}/events`, {
 			method: "POST",
@@ -385,8 +361,6 @@ describe("deliveries", () => {
 		const res = await json({
 			quote_id: "qt_aaaaaaaaaaaaaaaaaaaaaaaa",
 			shop_order_ref: "ORDER-404",
-			sender: { name: "A", phone: "+254700000000" },
-			recipient: { name: "B", phone: "+254700000001" },
 		});
 		expect(res.status).toBe(404);
 	});
@@ -414,37 +388,12 @@ describe("deliveries", () => {
 		const res = await json({
 			quote_id: "qt_bbbbbbbbbbbbbbbbbbbbbbbb",
 			shop_order_ref: "ORDER-EXPIRED",
-			sender: { name: "A", phone: "+254700000000" },
-			recipient: { name: "B", phone: "+254700000001" },
 		});
 		expect(res.status).toBe(404);
 	});
 
 	it("returns 400 when shop_order_ref is missing", async () => {
-		const res = await json({ quote_id: "qt_aaaaaaaaaaaaaaaaaaaaaaaa", recipient: { name: "B", phone: "+254700000001" } });
-		expect(res.status).toBe(400);
-	});
-
-	it("returns 400 for invalid contact details", async () => {
-		const quote_id = await bookableQuoteId();
-		const res = await json({
-			quote_id,
-			shop_order_ref: "ORDER-INVALID",
-			sender: { name: "   ", phone: "0712345678" },
-			recipient: { name: "B", phone: "+254700000001" },
-		});
-		expect(res.status).toBe(400);
-	});
-
-	it("returns 400 for oversized package descriptions", async () => {
-		const quote_id = await bookableQuoteId();
-		const res = await json({
-			quote_id,
-			shop_order_ref: "ORDER-LONG",
-			sender: { name: "Asha Mwangi", phone: "+254712345678" },
-			recipient: { name: "John Otieno", phone: "+254723456789" },
-			package_description: "x".repeat(501),
-		});
+		const res = await json({ quote_id: "qt_aaaaaaaaaaaaaaaaaaaaaaaa" });
 		expect(res.status).toBe(400);
 	});
 

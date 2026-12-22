@@ -1,6 +1,5 @@
-import { addDays } from "./policy.js";
-
-const REDACTION_MARKER = "[redacted-retention]";
+import { closeProviderBookingTask } from "./db.js";
+import { addDays, REDACTION_MARKER } from "./policy.js";
 
 export interface MaintenanceResult {
   expiredProviderTasks: number;
@@ -8,11 +7,7 @@ export interface MaintenanceResult {
   redactedDeliveries: number;
   deletedRejectedSubmissions: number;
   redactedApprovedSubmissions: number;
-}
-
-async function fetchAll<T>(stmt: D1PreparedStatement): Promise<T[]> {
-  const { results } = await stmt.all<T>();
-  return results ?? [];
+  redactedProviderTokens: number;
 }
 
 export async function runDailyMaintenance(db: D1Database, now: string): Promise<MaintenanceResult> {
@@ -21,6 +16,7 @@ export async function runDailyMaintenance(db: D1Database, now: string): Promise<
   const redactedDeliveries = await redactTerminalDeliveries(db);
   const deletedRejectedSubmissions = await deleteRejectedSubmissions(db, addDays(now, -365));
   const redactedApprovedSubmissions = await redactApprovedSubmissions(db, addDays(now, -365));
+  const redactedProviderTokens = await redactDisabledProviderTokens(db, addDays(now, -90));
 
   return {
     expiredProviderTasks,
@@ -28,33 +24,23 @@ export async function runDailyMaintenance(db: D1Database, now: string): Promise<
     redactedDeliveries,
     deletedRejectedSubmissions,
     redactedApprovedSubmissions,
+    redactedProviderTokens,
   };
 }
 
 async function expireProviderTasks(db: D1Database, now: string): Promise<number> {
-  const rows = await fetchAll<{ id: string; delivery_tracking_id: string; provider_id: string }>(
-    db
-      .prepare(
-        "SELECT id, delivery_tracking_id, provider_id FROM provider_booking_tasks WHERE status = 'pending' AND expires_at < ? ORDER BY created_at, id",
-      )
-      .bind(now),
-  );
+  const { results: overdue } = await db
+    .prepare(
+      "SELECT id, delivery_tracking_id FROM provider_booking_tasks WHERE status = 'pending' AND expires_at <= ? ORDER BY created_at, id",
+    )
+    .bind(now)
+    .all<{ id: string; delivery_tracking_id: string }>();
 
-  for (const row of rows) {
-    await db.batch([
-      db
-        .prepare(
-          "UPDATE provider_booking_tasks SET status = 'expired', responded_at = ?, response_note = ? WHERE id = ?",
-        )
-        .bind(now, "expired", row.id),
-      db.prepare("UPDATE deliveries SET status = ? WHERE tracking_id = ?").bind("delivery_cancelled", row.delivery_tracking_id),
-      db
-        .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,?,?,?)")
-        .bind(row.delivery_tracking_id, "delivery_cancelled", now, "provider"),
-    ]);
+  let expired = 0;
+  for (const task of overdue) {
+    if (await closeProviderBookingTask(db, task, { status: "expired", now, note: "expired" })) expired += 1;
   }
-
-  return rows.length;
+  return expired;
 }
 
 async function deleteUnusedQuotes(db: D1Database, cutoff: string): Promise<number> {
@@ -116,9 +102,22 @@ async function redactApprovedSubmissions(db: D1Database, cutoff: string): Promis
        SET payload = ?,
            source = ?,
            submitted_by = ?
-       WHERE status = 'approved' AND submitted_at < ?`,
+       WHERE status = 'approved' AND submitted_at < ? AND payload <> ?`,
     )
-    .bind(REDACTION_MARKER, REDACTION_MARKER, REDACTION_MARKER, cutoff)
+    .bind(REDACTION_MARKER, REDACTION_MARKER, REDACTION_MARKER, cutoff, REDACTION_MARKER)
+    .run();
+  return result.meta.changes;
+}
+
+/** token_hash is unique and cannot be NULL, so the account id keeps each marker distinct. */
+async function redactDisabledProviderTokens(db: D1Database, cutoff: string): Promise<number> {
+  const result = await db
+    .prepare(
+      `UPDATE provider_accounts
+       SET token_hash = ?1 || ':' || id
+       WHERE status = 'disabled' AND disabled_at < ?2 AND token_hash <> ?1 || ':' || id`,
+    )
+    .bind(REDACTION_MARKER, cutoff)
     .run();
   return result.meta.changes;
 }

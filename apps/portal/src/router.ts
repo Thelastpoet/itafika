@@ -9,10 +9,10 @@ export type RouteName =
   | "moderate-queue"
   | "moderate-submission"
   | "moderate-change-log"
-  | "provider-dashboard"
   | "provider-rate-submission"
   | "provider-bookings"
-  | "provider-booking-detail";
+  | "provider-booking-detail"
+  | "not-found";
 
 export interface RouteMatch {
   name: RouteName;
@@ -20,20 +20,20 @@ export interface RouteMatch {
 }
 
 const ROUTE_TITLES: Record<RouteName, string> = {
-  "contribute-home": "Help improve delivery data",
-  "contribute-rate": "Add a rate",
+  "contribute-home": "Tell us what delivery really costs",
+  "contribute-rate": "Add a delivery price",
   "contribute-zone": "Add a place",
-  "contribute-provider": "Add a provider",
+  "contribute-provider": "Add a transporter",
   "contribute-mode": "Add a transport type",
   "contribute-success": "Thank you",
   "staff-signin": "Staff sign-in",
   "moderate-queue": "Review queue",
   "moderate-submission": "Review submission",
   "moderate-change-log": "Change history",
-  "provider-dashboard": "Provider workspace",
-  "provider-rate-submission": "Submit your rate",
+  "provider-rate-submission": "Update your prices",
   "provider-bookings": "Bookings",
   "provider-booking-detail": "Booking",
+  "not-found": "Page not found",
 };
 
 const STAFF_ROUTES = new Set<RouteName>([
@@ -41,7 +41,6 @@ const STAFF_ROUTES = new Set<RouteName>([
   "moderate-queue",
   "moderate-submission",
   "moderate-change-log",
-  "provider-dashboard",
   "provider-rate-submission",
   "provider-bookings",
   "provider-booking-detail",
@@ -64,7 +63,7 @@ export function matchRoute(pathname: string): RouteMatch {
   const path = normalizePath(pathname);
 
   const patterns: Array<{ name: RouteName; pattern: RegExp }> = [
-    { name: "contribute-success", pattern: /^\/contribute\/success\/([^/]+)$/ },
+    { name: "contribute-success", pattern: /^\/contribute\/success$/ },
     { name: "contribute-rate", pattern: /^\/contribute\/rate$/ },
     { name: "contribute-zone", pattern: /^\/contribute\/zone$/ },
     { name: "contribute-provider", pattern: /^\/contribute\/provider$/ },
@@ -75,25 +74,21 @@ export function matchRoute(pathname: string): RouteMatch {
     { name: "moderate-queue", pattern: /^\/staff\/moderate$/ },
     { name: "provider-booking-detail", pattern: /^\/staff\/provider\/bookings\/([^/]+)$/ },
     { name: "provider-rate-submission", pattern: /^\/staff\/provider\/submissions\/rate$/ },
-    { name: "provider-bookings", pattern: /^\/staff\/provider\/bookings$/ },
-    { name: "provider-dashboard", pattern: /^\/staff\/provider$/ },
+    { name: "provider-bookings", pattern: /^\/staff\/provider(?:\/bookings)?$/ },
     { name: "staff-signin", pattern: /^\/staff$/ },
   ];
 
   for (const { name, pattern } of patterns) {
     const match = path.match(pattern);
     if (match) {
-      const params: Record<string, string> = {};
-      if (name === "contribute-success" || name === "moderate-submission" || name === "provider-booking-detail") {
-        params.id = decodeURIComponent(match[1]!);
+      if (match[1] === undefined) return { name, params: {} };
+      try {
+        return { name, params: { id: decodeURIComponent(match[1]) } };
+      } catch {
+        break; // malformed percent-encoding
       }
-      return { name, params };
     }
   }
 
-  return { name: "contribute-home", params: {} };
-}
-
-export function isActivePath(current: string, target: string): boolean {
-  return normalizePath(current) === normalizePath(target);
+  return { name: "not-found", params: {} };
 }

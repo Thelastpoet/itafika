@@ -1,101 +1,66 @@
-import type {
-  ChangeLogEntry,
-  Delivery,
-  ProviderAccount,
-  ProviderBookingDetail,
-  ProviderBookingEventRequest,
-  ProviderBookingStatus,
-  ProviderBookingSummary,
-  ProviderMeResponse,
-  ProviderSubmissionRequest,
-  ReferenceExport,
-  Submission,
-  SubmissionCreateRequest,
-  SubmissionDetail,
-  SubmissionOperation,
-  SubmissionStatus,
-  SubmissionTarget,
-  TrackingStatus,
-} from "@itafika/core";
+import type { ReferenceExport } from "@itafika/core";
 
-export type {
-  ChangeLogEntry,
-  Delivery,
-  ProviderAccount,
-  ProviderBookingDetail,
-  ProviderBookingEventRequest,
-  ProviderBookingStatus,
-  ProviderBookingSummary,
-  ProviderMeResponse,
-  ProviderSubmissionRequest,
-  ReferenceExport,
-  Submission,
-  SubmissionCreateRequest,
-  SubmissionDetail,
-  SubmissionOperation,
-  SubmissionStatus,
-  SubmissionTarget,
-  TrackingStatus,
-};
-
-export interface ReferenceLookupProvider {
+export interface ProviderRow {
   id: string;
   name: string;
   type: string;
 }
 
-export interface ReferenceLookupZone {
+export interface ZoneRow {
   id: string;
   name: string;
   town: string;
+  county: string;
   type: string;
 }
 
-export interface ReferenceLookupMode {
+export interface ModeRow {
   id: string;
   label: string;
-  description?: string;
 }
 
-export interface ReferenceLookupFreshness {
-  town: string;
-  last_updated: string;
+export interface RateRow {
+  provider_id: string;
+  origin_zone_id: string;
+  destination_zone_id: string;
+  base_cost_kes: number;
+  cost_per_kg_kes: number;
+  est_time: string;
+  max_weight_kg: number | null;
+  source: string;
 }
 
-export interface ReferenceLookups {
-  providers: ReferenceLookupProvider[];
-  zones: ReferenceLookupZone[];
-  modes: ReferenceLookupMode[];
+export interface ReferenceData {
+  providers: ProviderRow[];
+  zones: ZoneRow[];
+  modes: ModeRow[];
+  rates: RateRow[];
 }
 
-export interface SubmittedItem {
-  kind: "provider" | "place" | "rate" | "mode";
-  label: string;
-  status: "ok" | "error";
-  submissionId?: string;
-  error?: string;
-}
-
-export interface SubmissionResult {
-  contributorName: string;
-  items: SubmittedItem[];
-}
-
-export function coerceReferenceRows<T>(rows: readonly unknown[] | undefined): T[] {
-  return (rows ?? []) as unknown as T[];
+/** The export types its rows as plain objects; the columns are fixed by spec/data/SCHEMA.md. */
+export function toReferenceData({ tables }: ReferenceExport): ReferenceData {
+  return {
+    providers: tables.providers as unknown as ProviderRow[],
+    zones: tables.zones as unknown as ZoneRow[],
+    modes: tables.modes as unknown as ModeRow[],
+    rates: tables.rates as unknown as RateRow[],
+  };
 }
 
 export interface PortalContext {
-  reference: ReferenceExport | null;
-  lookups: ReferenceLookups;
+  /** Null until the delivery data has loaded. */
+  reference: ReferenceData | null;
+  referenceError: string | null;
+  refreshReference: () => Promise<void>;
   contributorName: string;
-  moderatorToken: string;
-  providerToken: string;
-  submissionResult: SubmissionResult | null;
   setContributorName: (name: string) => void;
+  moderatorToken: string;
   setModeratorToken: (token: string) => void;
+  providerToken: string;
   setProviderToken: (token: string) => void;
-  setSubmissionResult: (result: SubmissionResult | null) => void;
+  /** What the contributor just sent, for the thank-you page. */
+  sentItems: string[];
+  setSentItems: (items: string[]) => void;
   navigate: (path: string) => void;
 }
 

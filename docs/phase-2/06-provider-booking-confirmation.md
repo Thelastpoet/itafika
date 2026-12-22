@@ -15,7 +15,7 @@ Purpose: complete the human-in-the-loop adapter flow for providers with portal a
 - `packages/worker/src/delivery-service.ts`
 - `packages/worker/src/db.ts`
 - `packages/worker/src/policy.ts`
-- `packages/worker/tests/provider-bookings.spec.ts`
+- `packages/worker/tests/provider.spec.ts`
 - `docs/integration-guide.md`
 - `apps/portal/src/routes/ProviderBookings.tsx`
 - `apps/portal/src/routes/ProviderBookingDetail.tsx`
@@ -115,7 +115,6 @@ CREATE INDEX idx_provider_booking_tasks_provider
 In `packages/worker/src/policy.ts`:
 
 - [x] Add `createProviderBookingTaskId()` returning `pbt_<24 hex>`.
-- [x] Add `PROVIDER_BOOKING_TASK_ID_RE = /^pbt_[a-f0-9]{24}$/`.
 
 ## Booking Creation
 
@@ -131,8 +130,7 @@ When `POST /v1/deliveries` books a quote:
 - [x] If provider has no active account, preserve static adapter behavior:
   - call adapter runtime
   - store `provider_ref`
-  - append `booking_confirmed`
-  - append `package_picked`
+  - leave the delivery at `booking_requested` until the shop records the answer (ADR 0027)
 
 ## Provider Routes
 

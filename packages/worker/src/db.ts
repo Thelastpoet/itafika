@@ -1,19 +1,23 @@
+import { canAdvanceTrackingStatus } from "@itafika/core";
 import type {
+  ChangeLogEntry,
   Delivery,
+  DeliveryRequest,
+  FreshnessEntry,
   Mode,
+  PhysicalTrackingStatus,
   Provider,
   Quote,
   QuoteData,
   Rate,
+  SubmissionTarget,
   TrackingEvent,
   TrackingEventCreateRequest,
   TrackingResponse,
   TrackingStatus,
   Zone,
   ZoneType,
-  FreshnessEntry,
 } from "@itafika/core";
-import type { SubmissionOperation, SubmissionTarget } from "./moderation.js";
 import type { PersistableQuote } from "./quote-service.js";
 
 interface ZoneRow {
@@ -135,10 +139,22 @@ export async function getZone(db: D1Database, id: string): Promise<Zone | null> 
 }
 
 export async function searchZones(db: D1Database, q: string, limit: number): Promise<Zone[]> {
-  const like = `%${q}%`;
+  // instr() rather than LIKE: "%" and "_" in the search text stay literal, and long
+  // text cannot hit D1's pattern-length limit.
   const { results } = await db
-    .prepare("SELECT * FROM zones WHERE name LIKE ? OR town LIKE ? ORDER BY town, name LIMIT ?")
-    .bind(like, like, limit)
+    .prepare(
+      `SELECT * FROM zones
+       WHERE instr(lower(name), lower(?1)) > 0 OR instr(lower(town), lower(?1)) > 0
+       ORDER BY
+         CASE
+           WHEN lower(name) = lower(?1) OR lower(town) = lower(?1) THEN 0
+           WHEN instr(lower(name), lower(?1)) = 1 OR instr(lower(town), lower(?1)) = 1 THEN 1
+           ELSE 2
+         END,
+         town, name
+       LIMIT ?2`,
+    )
+    .bind(q, limit)
     .all<ZoneRow>();
   return results.map(toZone);
 }
@@ -194,19 +210,15 @@ export interface CoverageData {
  * providers. Returns empty destinationZones if the town is unknown.
  */
 export async function loadCoverageData(db: D1Database, originZoneId: string, destinationTown: string): Promise<CoverageData> {
-  const zonesRes = await db.prepare("SELECT * FROM zones WHERE town = ? ORDER BY name").bind(destinationTown).all<ZoneRow>();
-  const destinationZones = (zonesRes.results as ZoneRow[]).map(toZone);
-  if (destinationZones.length === 0) return { destinationZones: [], rates: [], providers: [] };
-
-  const placeholders = destinationZones.map(() => "?").join(",");
-  const [ratesRes, providersRes] = await db.batch<RateRow | ProviderRow>([
+  const [zonesRes, ratesRes, providersRes] = await db.batch<ZoneRow | RateRow | ProviderRow>([
+    db.prepare("SELECT * FROM zones WHERE town = ? ORDER BY name").bind(destinationTown),
     db
-      .prepare(`SELECT * FROM rates WHERE origin_zone_id = ? AND destination_zone_id IN (${placeholders})`)
-      .bind(originZoneId, ...destinationZones.map((z) => z.id)),
+      .prepare("SELECT * FROM rates WHERE origin_zone_id = ? AND destination_zone_id IN (SELECT id FROM zones WHERE town = ?)")
+      .bind(originZoneId, destinationTown),
     db.prepare("SELECT * FROM providers"),
   ]);
   return {
-    destinationZones,
+    destinationZones: (zonesRes.results as ZoneRow[]).map(toZone),
     rates: (ratesRes.results as RateRow[]).map(toRate),
     providers: (providersRes.results as ProviderRow[]).map(toProvider),
   };
@@ -250,18 +262,6 @@ export async function persistQuotes(
   );
 }
 
-export async function pruneExpiredQuotes(db: D1Database, now: string): Promise<void> {
-  // Never prune a quote that backs a delivery: the delivery references it for its
-  // tracking snapshot, and deleting it both orphans that record and (under D1's
-  // foreign-key enforcement) fails the deliveries -> quotes constraint.
-  await db
-    .prepare(
-      "DELETE FROM quotes WHERE expires_at IS NOT NULL AND expires_at <= ? AND NOT EXISTS (SELECT 1 FROM deliveries WHERE deliveries.quote_id = quotes.quote_id)",
-    )
-    .bind(now)
-    .run();
-}
-
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && /UNIQUE constraint failed/i.test(error.message);
 }
@@ -280,64 +280,23 @@ export async function getBookableQuote(db: D1Database, quoteId: string, now: str
     .first<QuoteRow>();
 }
 
-type DeliveryTrackingStatus =
-  | TrackingStatus
-  | "booking_requested"
-  | "booking_confirmed"
-  | "delivery_cancelled";
+/** SQL for a delivery's current status: the latest event in its log (ADR 0015). */
+const LATEST_STATUS = "(SELECT status FROM tracking_events WHERE tracking_id = ?1 ORDER BY id DESC LIMIT 1)";
 
-const DELIVERY_STATUS_ORDER: readonly DeliveryTrackingStatus[] = [
-  "booking_requested",
-  "booking_confirmed",
-  "package_picked",
-  "in_transit",
-  "at_sorting_hub",
-  "ready_for_pickup",
-  "delivered",
-  "delivery_cancelled",
-] as const;
-
-const DELIVERY_STATUS_INDEX = new Map<DeliveryTrackingStatus, number>(
-  DELIVERY_STATUS_ORDER.map((status, index) => [status, index]),
-);
-
-function canAdvanceDeliveryStatus(current: DeliveryTrackingStatus, next: DeliveryTrackingStatus): boolean {
-  if (current === next) return false;
-  if (current === "booking_requested") return next === "booking_confirmed" || next === "delivery_cancelled";
-  if (current === "booking_confirmed") {
-    return (
-      next === "package_picked" ||
-      next === "in_transit" ||
-      next === "at_sorting_hub" ||
-      next === "ready_for_pickup" ||
-      next === "delivered" ||
-      next === "delivery_cancelled"
-    );
-  }
-  if (current === "delivery_cancelled" || current === "delivered") return false;
-  return (DELIVERY_STATUS_INDEX.get(next) ?? -1) >= (DELIVERY_STATUS_INDEX.get(current) ?? -1);
+/** Copies the latest event onto the delivery row, so the two can never disagree. */
+function syncDeliveryStatus(db: D1Database, trackingId: string): D1PreparedStatement {
+  return db.prepare(`UPDATE deliveries SET status = ${LATEST_STATUS} WHERE tracking_id = ?1`).bind(trackingId);
 }
 
 export async function trackDelivery(db: D1Database, trackingId: string): Promise<TrackingResponse | null> {
-  const delivery = await db
-    .prepare("SELECT tracking_id FROM deliveries WHERE tracking_id = ?")
-    .bind(trackingId)
-    .first<{ tracking_id: string }>();
-  if (!delivery) return null;
-
   const { results } = await db
     .prepare("SELECT status, at, note FROM tracking_events WHERE tracking_id = ? ORDER BY id")
     .bind(trackingId)
-    .all<{ status: string; at: string; note: string | null }>();
+    .all<{ status: TrackingStatus; at: string; note: string | null }>();
 
-  const history = results.map((e) =>
-    e.note !== null
-      ? ({ status: e.status as DeliveryTrackingStatus, at: e.at, note: e.note } as TrackingEvent)
-      : ({ status: e.status as DeliveryTrackingStatus, at: e.at } as TrackingEvent),
-  );
-  const status = history.length === 0 ? null : (history[history.length - 1]!.status as DeliveryTrackingStatus);
-  if (status === null) return null;
-  return { tracking_id: delivery.tracking_id, status: status as TrackingResponse["status"], history };
+  const history = results.map(({ status, at, note }): TrackingEvent => (note === null ? { status, at } : { status, at, note }));
+  const latest = history.at(-1);
+  return latest ? { tracking_id: trackingId, status: latest.status, history } : null;
 }
 
 export async function appendTrackingEvent(
@@ -345,140 +304,88 @@ export async function appendTrackingEvent(
   trackingId: string,
   request: TrackingEventCreateRequest,
   now: string,
-  source: string = "manual",
+  source: "manual" | "provider",
 ): Promise<TrackingResponse | "not_found" | "invalid_transition"> {
   const current = await trackDelivery(db, trackingId);
   if (!current) return "not_found";
+  if (!canAdvanceTrackingStatus(current.status, request.status)) return "invalid_transition";
 
-  if (!canAdvanceDeliveryStatus(current.status as DeliveryTrackingStatus, request.status as DeliveryTrackingStatus)) {
-    return "invalid_transition";
-  }
-
-  await db.batch([
-    db.prepare("INSERT INTO tracking_events (tracking_id, status, at, note, source) VALUES (?,?,?,?,?)").bind(
-      trackingId,
-      request.status,
-      now,
-      request.note ?? null,
-      source,
-    ),
-    db.prepare("UPDATE deliveries SET status = ? WHERE tracking_id = ?").bind(request.status, trackingId),
+  // The insert repeats the check, so of two updates sent together only one is recorded.
+  const [inserted] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO tracking_events (tracking_id, status, at, note, source)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE ${LATEST_STATUS} = ?6`,
+      )
+      .bind(trackingId, request.status, now, request.note ?? null, source, current.status),
+    syncDeliveryStatus(db, trackingId),
   ]);
+  if (inserted.meta.changes === 0) return "invalid_transition";
 
-  return trackDelivery(db, trackingId) as Promise<TrackingResponse>;
-}
-
-export interface DeliveryBookingRequest {
-  quote_id: string;
-  shop_order_ref: string;
-  shop_handoff_url?: string;
-  sender?: {
-    name: string;
-    phone: string;
-    id_number?: string;
-  };
-  recipient?: {
-    name: string;
-    phone: string;
-    id_number?: string;
-  };
-  package_description?: string;
-  instructions?: string;
-  alternate_collector?: {
-    name: string;
-    phone: string;
-    id_number?: string;
-  };
+  return (await trackDelivery(db, trackingId))!;
 }
 
 export interface DeliveryBookingRecordArgs {
   trackingId: string;
   quoteRow: QuoteRow;
-  request: DeliveryBookingRequest;
+  request: DeliveryRequest;
   now: string;
+  /** A provider with portal access answers a task; for any other, the shop records the answer. */
+  handoff: { task: { id: string; providerId: string; expiresAt: string } } | { providerRef: string };
 }
 
+/**
+ * Writes the delivery, its first events and its provider task together, so a failure
+ * never leaves half a booking. Returns null if the quote was booked in the meantime.
+ */
 export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookingRecordArgs): Promise<Delivery | null> {
-  const { trackingId, quoteRow, request, now } = args;
-  const sender = request.sender;
-  const recipient = request.recipient;
-  const alt = request.alternate_collector;
+  const { trackingId, quoteRow, request, now, handoff } = args;
+
+  const handoffStatements =
+    "task" in handoff
+      ? [
+          db
+            .prepare(
+              "INSERT INTO provider_booking_tasks (id, delivery_tracking_id, provider_id, status, created_at, expires_at) VALUES (?,?,?,'pending',?,?)",
+            )
+            .bind(handoff.task.id, trackingId, handoff.task.providerId, now, handoff.task.expiresAt),
+        ]
+      : [];
 
   try {
     await db.batch([
       db
         .prepare(
-          "INSERT INTO deliveries (tracking_id, quote_id, status, sender_name, sender_phone, recipient_name, recipient_phone, package_description, instructions, sender_id_number, recipient_id_number, alternate_collector_name, alternate_collector_phone, alternate_collector_id_number, provider_ref, shop_order_ref, shop_handoff_url, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO deliveries (tracking_id, quote_id, status, provider_ref, shop_order_ref, shop_handoff_url, created_at) VALUES (?,?,'booking_requested',?,?,?,?)",
         )
         .bind(
           trackingId,
           request.quote_id,
-          "booking_requested",
-          sender?.name ?? null,
-          sender?.phone ?? null,
-          recipient?.name ?? null,
-          recipient?.phone ?? null,
-          request.package_description ?? null,
-          request.instructions ?? null,
-          sender?.id_number ?? null,
-          recipient?.id_number ?? null,
-          alt?.name ?? null,
-          alt?.phone ?? null,
-          alt?.id_number ?? null,
-          null,
+          "providerRef" in handoff ? handoff.providerRef : null,
           request.shop_order_ref,
           request.shop_handoff_url ?? null,
           now,
         ),
       db
-        .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,?,?,?)")
-        .bind(trackingId, "booking_requested", now, "booking"),
+        .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,'booking_requested',?,'booking')")
+        .bind(trackingId, now),
+      ...handoffStatements,
+      syncDeliveryStatus(db, trackingId),
     ]);
   } catch (error) {
     if (isUniqueViolation(error)) return null;
     throw error;
   }
 
-  const delivery = {} as unknown as Delivery;
-  Object.assign(delivery, {
+  const delivery: Delivery = {
     tracking_id: trackingId,
-    status: "booking_requested" as TrackingResponse["status"],
+    status: "booking_requested",
     quote: toQuote(quoteRow),
     shop_order_ref: request.shop_order_ref,
     created_at: now,
-  });
-  if (request.shop_handoff_url !== undefined) (delivery as any).shop_handoff_url = request.shop_handoff_url;
+  };
+  if (request.shop_handoff_url !== undefined) delivery.shop_handoff_url = request.shop_handoff_url;
   return delivery;
-}
-
-export async function setDeliveryProviderRef(db: D1Database, trackingId: string, providerRef: string): Promise<void> {
-  await db.prepare("UPDATE deliveries SET provider_ref = ? WHERE tracking_id = ?").bind(providerRef, trackingId).run();
-}
-
-export async function appendDeliveryTransition(
-  db: D1Database,
-  trackingId: string,
-  status: DeliveryTrackingStatus,
-  now: string,
-  source: string,
-  note?: string,
-): Promise<TrackingResponse | "not_found" | "invalid_transition"> {
-  return await appendTrackingEvent(
-    db,
-    trackingId,
-    { status: status as TrackingEventCreateRequest["status"], note },
-    now,
-    source,
-  );
-}
-
-export interface ProviderAccountRow {
-  id: string;
-  provider_id: string;
-  display_name: string;
-  status: "active" | "disabled";
-  created_at: string;
-  disabled_at: string | null;
 }
 
 export async function hasActiveProviderAccount(db: D1Database, providerId: string): Promise<boolean> {
@@ -486,20 +393,7 @@ export async function hasActiveProviderAccount(db: D1Database, providerId: strin
     .prepare("SELECT 1 AS one FROM provider_accounts WHERE provider_id = ? AND status = 'active' LIMIT 1")
     .bind(providerId)
     .first<{ one: number }>();
-  return row !== null && row !== undefined;
-}
-
-export async function getProviderAccountByTokenHash(db: D1Database, tokenHash: string): Promise<ProviderAccountRow | null> {
-  const row = await db
-    .prepare("SELECT * FROM provider_accounts WHERE token_hash = ?")
-    .bind(tokenHash)
-    .first<ProviderAccountRow>();
-  return row ?? null;
-}
-
-export async function getProviderAccountById(db: D1Database, id: string): Promise<ProviderAccountRow | null> {
-  const row = await db.prepare("SELECT * FROM provider_accounts WHERE id = ?").bind(id).first<ProviderAccountRow>();
-  return row ?? null;
+  return row !== null;
 }
 
 export interface ProviderBookingTaskRow {
@@ -515,43 +409,21 @@ export interface ProviderBookingTaskRow {
   response_note: string | null;
 }
 
-export async function createProviderBookingTask(
-  db: D1Database,
-  args: {
-    id: string;
-    trackingId: string;
-    providerId: string;
-    createdAt: string;
-    expiresAt: string;
-  },
-): Promise<void> {
-  await db
-    .prepare(
-      "INSERT INTO provider_booking_tasks (id, delivery_tracking_id, provider_id, status, created_at, expires_at) VALUES (?,?,?,?,?,?)",
-    )
-    .bind(args.id, args.trackingId, args.providerId, "pending", args.createdAt, args.expiresAt)
-    .run();
-}
-
-export async function getProviderBookingTask(
-  db: D1Database,
-  taskId: string,
-): Promise<ProviderBookingTaskRow | null> {
-  const row = await db.prepare("SELECT * FROM provider_booking_tasks WHERE id = ?").bind(taskId).first<ProviderBookingTaskRow>();
-  return row ?? null;
-}
-
 export async function listProviderBookingTasks(
   db: D1Database,
   providerId: string,
-  status?: ProviderBookingTaskRow["status"],
+  status: ProviderBookingTaskRow["status"] | undefined,
+  limit: number,
 ): Promise<ProviderBookingTaskRow[]> {
-  const query = status
-    ? db
-        .prepare("SELECT * FROM provider_booking_tasks WHERE provider_id = ? AND status = ? ORDER BY created_at DESC, id DESC")
-        .bind(providerId, status)
-    : db.prepare("SELECT * FROM provider_booking_tasks WHERE provider_id = ? ORDER BY created_at DESC, id DESC").bind(providerId);
-  const { results } = await query.all<ProviderBookingTaskRow>();
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM provider_booking_tasks
+       WHERE provider_id = ?1 AND (?2 IS NULL OR status = ?2)
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?3`,
+    )
+    .bind(providerId, status ?? null, limit)
+    .all<ProviderBookingTaskRow>();
   return results;
 }
 
@@ -560,120 +432,83 @@ export async function getProviderBookingTaskForProvider(
   taskId: string,
   providerId: string,
 ): Promise<ProviderBookingTaskRow | null> {
-  const row = await db
+  return await db
     .prepare("SELECT * FROM provider_booking_tasks WHERE id = ? AND provider_id = ?")
     .bind(taskId, providerId)
     .first<ProviderBookingTaskRow>();
-  return row ?? null;
 }
 
-export async function acceptProviderBookingTask(
-  db: D1Database,
-  task: ProviderBookingTaskRow,
-  accountId: string,
-  now: string,
-): Promise<void> {
-  await db.batch([
-    db
-      .prepare(
-        "UPDATE provider_booking_tasks SET status = 'accepted', responded_at = ?, responded_by = ? WHERE id = ?",
-      )
-      .bind(now, accountId, task.id),
-    db.prepare("UPDATE deliveries SET status = 'booking_confirmed' WHERE tracking_id = ?").bind(task.delivery_tracking_id),
-    db
-      .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,?,?,?)")
-      .bind(task.delivery_tracking_id, "booking_confirmed", now, "provider"),
-  ]);
+export async function hasPendingProviderTask(db: D1Database, trackingId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS one FROM provider_booking_tasks WHERE delivery_tracking_id = ? AND status = 'pending'")
+    .bind(trackingId)
+    .first<{ one: number }>();
+  return row !== null;
 }
 
-export async function rejectProviderBookingTask(
+/**
+ * Closes a pending task and moves its delivery with it: accepted confirms the booking,
+ * rejected and expired cancel it. Returns false if the task was already closed, or its
+ * deadline has passed (or, for expiry, has not passed yet).
+ */
+export async function closeProviderBookingTask(
   db: D1Database,
-  task: ProviderBookingTaskRow,
-  accountId: string,
-  now: string,
-  note: string,
-): Promise<void> {
-  await db.batch([
+  task: Pick<ProviderBookingTaskRow, "id" | "delivery_tracking_id">,
+  outcome: { status: "accepted" | "rejected" | "expired"; now: string; accountId?: string; note?: string },
+): Promise<boolean> {
+  const deliveryStatus: TrackingStatus = outcome.status === "accepted" ? "booking_confirmed" : "delivery_cancelled";
+  const deadline = outcome.status === "expired" ? "expires_at <= ?2" : "expires_at > ?2";
+
+  const [closed] = await db.batch([
     db
       .prepare(
-        "UPDATE provider_booking_tasks SET status = 'rejected', responded_at = ?, responded_by = ?, response_note = ? WHERE id = ?",
+        `UPDATE provider_booking_tasks SET status = ?1, responded_at = ?2, responded_by = ?3, response_note = ?4
+         WHERE id = ?5 AND status = 'pending' AND ${deadline}`,
       )
-      .bind(now, accountId, note, task.id),
-    db.prepare("UPDATE deliveries SET status = 'delivery_cancelled' WHERE tracking_id = ?").bind(task.delivery_tracking_id),
+      .bind(outcome.status, outcome.now, outcome.accountId ?? null, outcome.note ?? null, task.id),
     db
-      .prepare("INSERT INTO tracking_events (tracking_id, status, at, source) VALUES (?,?,?,?)")
-      .bind(task.delivery_tracking_id, "delivery_cancelled", now, "provider"),
+      .prepare(
+        `INSERT INTO tracking_events (tracking_id, status, at, source)
+         SELECT ?1, ?2, ?3, 'provider'
+         WHERE ${LATEST_STATUS} = 'booking_requested'
+           AND EXISTS (SELECT 1 FROM provider_booking_tasks WHERE id = ?4 AND status = ?5)`,
+      )
+      .bind(task.delivery_tracking_id, deliveryStatus, outcome.now, task.id, outcome.status),
+    syncDeliveryStatus(db, task.delivery_tracking_id),
   ]);
+  return closed.meta.changes > 0;
 }
 
 export async function appendProviderTrackingEvent(
   db: D1Database,
   task: ProviderBookingTaskRow,
-  status: Exclude<DeliveryTrackingStatus, "booking_requested" | "booking_confirmed" | "delivery_cancelled">,
+  status: PhysicalTrackingStatus,
   now: string,
   note?: string,
 ): Promise<TrackingResponse | "invalid_task_state" | "invalid_transition"> {
   if (task.status !== "accepted") return "invalid_task_state";
-  const result = await appendTrackingEvent(db, task.delivery_tracking_id, { status: status as TrackingEventCreateRequest["status"], note }, now, "provider");
-  if (result === "not_found") return "invalid_task_state";
-  return result;
+  const result = await appendTrackingEvent(db, task.delivery_tracking_id, { status, note }, now, "provider");
+  return result === "not_found" ? "invalid_task_state" : result;
 }
 
-function rowKeyWhere(target: SubmissionTarget): string {
-  return target === "rates" ? "provider_id = ? AND origin_zone_id = ? AND destination_zone_id = ?" : "id = ?";
-}
-
-function rowKeyBinds(target: SubmissionTarget, rowKey: string): string[] {
-  return target === "rates" ? rowKey.split("|") : [rowKey];
-}
-
-export async function getSubmissionCurrentRow(
-  db: D1Database,
-  target: SubmissionTarget,
-  rowKey: string,
-): Promise<Record<string, unknown> | null> {
-  const row = await db
-    .prepare(`SELECT * FROM ${target} WHERE ${rowKeyWhere(target)}`)
-    .bind(...rowKeyBinds(target, rowKey))
-    .first<Record<string, unknown>>();
-  return row ?? null;
-}
-
-export interface ChangeLogRow {
-  id: number;
-  target: SubmissionTarget;
-  operation: SubmissionOperation;
-  row_key: string;
-  before: string | null;
-  after: string;
-  source: string;
-  changed_by: string;
-  submission_id: string | null;
-  changed_at: string;
-}
+type ChangeLogRow = Omit<ChangeLogEntry, "before" | "after"> & { before: string | null; after: string };
 
 export async function listChangeLog(
   db: D1Database,
   filters: { target?: SubmissionTarget; row_key?: string; limit: number },
-): Promise<Array<Omit<ChangeLogRow, "before" | "after"> & { before: unknown; after: unknown }>> {
-  const clauses: string[] = [];
-  const binds: (string | number)[] = [];
-  if (filters.target) {
-    clauses.push("target = ?");
-    binds.push(filters.target);
-  }
-  if (filters.row_key) {
-    clauses.push("row_key = ?");
-    binds.push(filters.row_key);
-  }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+): Promise<ChangeLogEntry[]> {
   const { results } = await db
-    .prepare(`SELECT * FROM change_log ${where} ORDER BY id DESC LIMIT ?`)
-    .bind(...binds, filters.limit)
+    .prepare(
+      `SELECT * FROM change_log
+       WHERE (?1 IS NULL OR target = ?1) AND (?2 IS NULL OR row_key = ?2)
+       ORDER BY id DESC
+       LIMIT ?3`,
+    )
+    .bind(filters.target ?? null, filters.row_key ?? null, filters.limit)
     .all<ChangeLogRow>();
   return results.map((row) => ({
     ...row,
-    before: row.before === null ? null : (JSON.parse(row.before) as unknown),
-    after: JSON.parse(row.after) as unknown,
+    before: row.before === null ? null : (JSON.parse(row.before) as ChangeLogEntry["before"]),
+    after: JSON.parse(row.after) as ChangeLogEntry["after"],
   }));
 }

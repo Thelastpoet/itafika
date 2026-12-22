@@ -22,13 +22,12 @@ Our dataset is the most important part of the project. Today, some of the data i
   - Make sure every price has a clear "Source" (e.g., "I called Mololine on June 10th").
   - Use D1 freshness records and the change log to flag stale town data; moderators refresh stale rates through the online moderation flow described in the Phase 2 implementation handoff.
 
-### 2. Add a Way for Anyone to Contribute Data (P3)
-Right now, you have to know how to use GitHub to add data. We want to make it so anyone, even someone at a stage desk or a provider updating their own rates, can contribute. The mechanism is the provider on-ramp and online moderation described in Phase 2 below (ADRs 0023-0024), not a GitHub pull request.
+### 2. Invite the First Providers
+The portal, moderation queue and provider bookings are built (see [`docs/phase-2/README.md`](phase-2/README.md)). Next is putting them in front of people.
 
 - **Tasks:**
-  - Build an online app where people (and providers) submit a price, route, or stage.
-  - Route submissions into a moderation queue that trusted moderators approve online; approved data goes live in D1, with provenance kept in a change log.
-  - Keep the dataset open via an automated public export of reference data.
+  - Complete the customer-data checks in [`docs/release-checklist.md`](release-checklist.md).
+  - Give one or two SACCO parcel desks a provider account, and watch a real booking go through.
 
 ---
 

@@ -30,6 +30,8 @@ Per [GOVERNANCE.md](../../GOVERNANCE.md), any change to the spec is accompanied 
 | [0023](0023-data-lives-in-d1-not-git.md) | Data lives in D1; git holds code, not data (supersedes 0003, 0020) | Accepted |
 | [0024](0024-data-classification-and-protection.md) | Reference export data classification | Accepted (partially superseded by 0025) |
 | [0025](0025-delivery-orchestration-boundary.md) | Itafika is a delivery orchestration API/control plane | Accepted |
+| [0026](0026-provider-answers-pending-bookings.md) | One status rule, and only the provider answers a pending booking | Accepted |
+| [0027](0027-no-automatic-confirmation.md) | Itafika never confirms a booking on a provider's behalf | Accepted |
 
 ADRs 0022-0025 are a related set that reframes Phase 2. 0022 establishes the provider
 supply layer. 0023 moves the source of truth to D1 with online moderation, a change-log

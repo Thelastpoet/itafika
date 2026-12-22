@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { BookingOrder, LogisticsProviderInterface } from "./types.js";
-import type { QuoteRequest, TrackingStatus } from "@itafika/core";
+import { TRACKING_STATUS_FLOW } from "@itafika/core";
+import type { QuoteRequest } from "@itafika/core";
 
 /**
  * Reusable conformance suite for any `LogisticsProviderInterface` implementation.
@@ -12,21 +13,13 @@ import type { QuoteRequest, TrackingStatus } from "@itafika/core";
  *
  * - `quote()` returns `null` for routes the provider does not serve
  * - a served `quote()` has an integer KES cost and a non-empty human-readable time
- * - `book()` returns a non-empty provider ref and one of the five universal statuses
+ * - `book()` returns a non-empty provider ref and a universal status
  * - `track()`, when implemented, also maps only to a universal status
  * - `ProviderInfo` is well-formed; `reliability_score`, when asserted, is in [0, 1] (ADR 0021)
  *
  * Imported from `@itafika/adapters/conformance` (kept off the main barrel so the
  * vitest dependency never reaches production code).
  */
-
-export const UNIVERSAL_TRACKING_STATUSES: readonly TrackingStatus[] = [
-  "package_picked",
-  "in_transit",
-  "at_sorting_hub",
-  "ready_for_pickup",
-  "delivered",
-];
 
 export interface AdapterConformanceOptions {
   /** Builds a fresh adapter instance for each assertion, so tests never share state. */
@@ -84,7 +77,7 @@ export function describeAdapterConformance(label: string, options: AdapterConfor
       const result = await makeAdapter().book(bookingOrder);
       expect(typeof result.provider_ref).toBe("string");
       expect(result.provider_ref.length).toBeGreaterThan(0);
-      expect(UNIVERSAL_TRACKING_STATUSES).toContain(result.status);
+      expect(TRACKING_STATUS_FLOW).toContain(result.status);
     });
 
     it("track(), when implemented, maps only to a universal status", async () => {
@@ -93,7 +86,7 @@ export function describeAdapterConformance(label: string, options: AdapterConfor
 
       const booking = await adapter.book(bookingOrder);
       const status = await adapter.track(booking.provider_ref);
-      expect(UNIVERSAL_TRACKING_STATUSES).toContain(status);
+      expect(TRACKING_STATUS_FLOW).toContain(status);
     });
   });
 }

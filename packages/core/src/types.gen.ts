@@ -160,8 +160,8 @@ export interface paths {
         /**
          * Get the unified tracking status of a delivery
          * @description Returns the delivery's current universal status and its history.
-         *     Every provider's own states are normalised into Itafika's five
-         *     universal statuses.
+         *     Every provider's own states are normalised into Itafika's universal
+         *     statuses (see `TrackingStatus`).
          */
         get: operations["trackDelivery"];
         put?: never;
@@ -183,9 +183,12 @@ export interface paths {
         put?: never;
         /**
          * Append a tracking event to a delivery
-         * @description Adds a new event to the delivery's unified tracking history. This path is
-         *     used by manual updates and by provider-confirmed tracking updates after a
-         *     booking task has been accepted.
+         * @description Adds a manual update to the delivery's unified tracking history. While a
+         *     provider still has to answer the booking, this path returns
+         *     `409 invalid_task_state`: only the provider can accept or decline it
+         *     (ADR 0026).
+         *     A provider without a portal account answers outside Itafika, so the shop
+         *     records that answer here: `booking_confirmed` or `delivery_cancelled`.
          */
         post: operations["createTrackingEvent"];
         delete?: never;
@@ -485,6 +488,11 @@ export interface components {
          * @enum {string}
          */
         TrackingStatus: "booking_requested" | "booking_confirmed" | "package_picked" | "in_transit" | "at_sorting_hub" | "ready_for_pickup" | "delivered" | "delivery_cancelled";
+        /**
+         * @description The statuses a provider can report once it has accepted a booking.
+         * @enum {string}
+         */
+        PhysicalTrackingStatus: "package_picked" | "in_transit" | "at_sorting_hub" | "ready_for_pickup" | "delivered";
         Coordinates: {
             /** Format: double */
             lat: number;
@@ -649,7 +657,8 @@ export interface components {
         };
         ProviderAccount: {
             id: string;
-            provider_id: components["schemas"]["ProviderType"];
+            /** @description The provider this account acts for, e.g. "mololine". */
+            provider_id: string;
             display_name: string;
             /** @enum {string} */
             status: "active" | "disabled";
@@ -700,7 +709,7 @@ export interface components {
             note: string;
         };
         ProviderBookingEventRequest: {
-            status: components["schemas"]["TrackingStatus"];
+            status: components["schemas"]["PhysicalTrackingStatus"];
             note?: string;
         };
         ReferenceExport: {
@@ -741,7 +750,7 @@ export interface components {
             shop_order_ref: string;
             /**
              * Format: uri
-             * @description Optional shop-owned provider handoff URL. The shop controls the
+             * @description Optional shop-owned provider handoff URL (http or https). The shop controls the
              *     customer/order details behind this URL (ADR 0025).
              */
             shop_handoff_url?: string;
@@ -755,9 +764,9 @@ export interface components {
             shop_order_ref: string;
             /**
              * Format: uri
-             * @description Optional shop-owned provider handoff URL.
+             * @description Optional shop-owned provider handoff URL. Absent when the shop sent none.
              */
-            shop_handoff_url?: string | null;
+            shop_handoff_url?: string;
             /** Format: date-time */
             created_at: string;
         };
@@ -846,14 +855,11 @@ export interface operations {
                      *           }
                      *         },
                      *         {
-                     *           "id": "ZONE_NKR_MAIN",
-                     *           "name": "Nakuru Main Stage",
-                     *           "type": "stage",
+                     *           "id": "ZONE_NAKURU_CBD_01",
+                     *           "name": "Nakuru Post Office",
+                     *           "type": "cbd_hub",
                      *           "town": "Nakuru",
-                     *           "coordinates": {
-                     *             "lat": -0.3031,
-                     *             "lng": 36.08
-                     *           }
+                     *           "county": "Nakuru"
                      *         }
                      *       ]
                      *     }
@@ -870,6 +876,7 @@ export interface operations {
             query: {
                 /** @description Free-text query, e.g. "cbd", "nyeri", "rng". */
                 q: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -968,14 +975,15 @@ export interface operations {
                      *       "options": [
                      *         {
                      *           "provider_name": "2NK Sacco",
-                     *           "provider_type": "shuttle",
-                     *           "reliability_score": 0.9,
+                     *           "provider_type": "matatu_sacco",
+                     *           "reliability_score": 0.95,
                      *           "collection_type": "office_pickup",
                      *           "from_cost_kes": 300,
                      *           "collection_points": [
                      *             {
-                     *               "zone_id": "ZONE_NYR_STG_01",
-                     *               "name": "2NK Nyeri Town Office"
+                     *               "zone_id": "ZONE_NYR_MAIN",
+                     *               "name": "Nyeri Main Stage",
+                     *               "town": "Nyeri"
                      *             }
                      *           ]
                      *         }
@@ -1018,7 +1026,7 @@ export interface operations {
                      *         {
                      *           "id": "shuttle",
                      *           "label": "Shuttle",
-                     *           "description": "Scheduled long-distance shuttle SACCOs, e.g. 2NK, North Rift."
+                     *           "description": "Scheduled long-distance shuttle SACCOs, e.g. North Rift."
                      *         }
                      *       ]
                      *     }
@@ -1042,7 +1050,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "origin_zone_id": "ZONE_NBI_CBD_01",
-                 *       "destination_zone_id": "ZONE_NKR_MAIN",
+                 *       "destination_zone_id": "ZONE_NAKURU_CBD_01",
                  *       "package_weight_kg": 2.5
                  *     }
                  */
@@ -1059,23 +1067,20 @@ export interface operations {
                     /**
                      * @example {
                      *       "origin_zone_id": "ZONE_NBI_CBD_01",
-                     *       "destination_zone_id": "ZONE_NKR_MAIN",
+                     *       "destination_zone_id": "ZONE_NAKURU_CBD_01",
                      *       "quotes": [
                      *         {
-                     *           "quote_id": "qt_8f3b4d2a91c4e87ab11d42ef",
-                     *           "provider_type": "boda_rider",
-                     *           "provider_name": "Independent Rider (CBD Pool)",
-                     *           "estimated_cost_kes": 250,
-                     *           "estimated_time": "45 mins",
-                     *           "reliability_score": 0.85
-                     *         },
-                     *         {
                      *           "quote_id": "qt_b1a56ce02d7345f398ee2c04",
-                     *           "provider_type": "matatu_sacco",
-                     *           "provider_name": "Mololine Sacco",
-                     *           "estimated_cost_kes": 400,
-                     *           "estimated_time": "3 hours",
-                     *           "reliability_score": 0.9
+                     *           "provider_type": "national_courier",
+                     *           "provider_name": "Posta Kenya (EMS)",
+                     *           "estimated_cost_kes": 320,
+                     *           "estimated_time": "within 24 hours",
+                     *           "collection_type": "office_pickup",
+                     *           "collection_point": {
+                     *             "zone_id": "ZONE_NAKURU_CBD_01",
+                     *             "name": "Nakuru Post Office",
+                     *             "town": "Nakuru"
+                     *           }
                      *         }
                      *       ]
                      *     }
@@ -1129,7 +1134,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description The quote_id is unknown or has expired. */
+            /** @description The quote_id is unknown, expired, or already booked. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1162,6 +1167,14 @@ export interface operations {
                      *       "tracking_id": "trk_7f93f6f7a86c4f5188ff8d5d9c6f2b47",
                      *       "status": "in_transit",
                      *       "history": [
+                     *         {
+                     *           "status": "booking_requested",
+                     *           "at": "2026-06-08T07:50:00Z"
+                     *         },
+                     *         {
+                     *           "status": "booking_confirmed",
+                     *           "at": "2026-06-08T07:55:00Z"
+                     *         },
                      *         {
                      *           "status": "package_picked",
                      *           "at": "2026-06-08T08:14:00Z"
@@ -1228,7 +1241,10 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Status regression is not allowed. */
+            /**
+             * @description The status cannot follow the current one (`invalid_status_transition`),
+             *     or the provider has not answered the booking yet (`invalid_task_state`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1312,6 +1328,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             /** @description Valid moderator credentials are required. */
             401: {
                 headers: {
@@ -1346,6 +1363,27 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            /**
+             * @description The id of the new zone is already used, or was already asked for (`id_taken`).
+             *     Choose another id. Sending the same zone again returns the first submission.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many submissions from one address (`rate_limited`). Try again in a minute. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getSubmission: {
@@ -1520,6 +1558,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             /** @description Valid moderator credentials are required. */
             401: {
                 headers: {
@@ -1607,6 +1646,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["ProviderBookingStatus"];
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -1625,6 +1665,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             /** @description Valid provider credentials are required. */
             401: {
                 headers: {
@@ -1714,7 +1755,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Booking task is not pending. */
+            /** @description The booking has already been answered or has expired. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1768,7 +1809,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Booking task is not pending. */
+            /** @description The booking has already been answered or has expired. */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1,7 +1,3 @@
 id,name,type,reliability_score
-cbd_rider_pool,Independent Rider (CBD Pool),boda_rider,0.85
-mololine,Mololine Sacco,matatu_sacco,0.95
-2nk,2NK Sacco,matatu_sacco,0.95
-easycoach,Easy Coach,bus,0.9
-g4s,G4S Courier,national_courier,0.95
-fargo,Fargo Courier,national_courier,0.9
+easycoach,Easy Coach,bus,
+posta,Posta Kenya (EMS),national_courier,

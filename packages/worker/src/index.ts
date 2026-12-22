@@ -1,27 +1,28 @@
-import type { ProviderType, QuoteRequest, ZoneType } from "@itafika/core";
+import {
+  isPhysicalTrackingStatus,
+  isTrackingStatus,
+  type DeliveryRequest,
+  type ProviderAccount,
+  type ProviderBookingStatus,
+  type SubmissionCreateRequest,
+  type SubmissionOperation,
+  type SubmissionStatus,
+  type SubmissionTarget,
+  type ZoneType,
+} from "@itafika/core";
+
+import { authenticateModerator } from "./auth.js";
 import {
   appendTrackingEvent,
+  hasPendingProviderTask,
+  listChangeLog,
   listFreshness,
   listModes,
   listZones,
-  trackDelivery,
   searchZones,
+  trackDelivery,
 } from "./db.js";
 import { bookDelivery } from "./delivery-service.js";
-import {
-  clampLimit,
-  isQuoteId,
-  isTrackingId,
-  parseContact,
-  parseInstructions,
-  parsePackageDescription,
-  parseShopHandoffUrl,
-  parseShopOrderRef,
-  parseTrackingNote,
-} from "./validation.js";
-import { createQuotes } from "./quote-service.js";
-import { listOptions } from "./options-service.js";
-import { authenticateModerator } from "./auth.js";
 import {
   exportReferenceData,
   readReferenceExportSnapshot,
@@ -32,99 +33,124 @@ import { runDailyMaintenance } from "./maintenance.js";
 import {
   approveSubmission,
   createSubmission,
-  getChangeLog,
   getSubmissionDetails,
   listSubmissions,
+  PlaceIdTaken,
   rejectSubmission,
-  type SubmissionInput,
-  type SubmissionStatus,
-  type SubmissionTarget,
+  type ReviewResult,
 } from "./moderation.js";
-import { authenticateProvider } from "./provider-auth.js";
+import { listOptions } from "./options-service.js";
 import { safeUtcTimestampKey } from "./policy.js";
+import { authenticateProvider } from "./provider-auth.js";
 import {
-  acceptProviderBooking,
+  answerProviderBooking,
   appendProviderBookingEvent,
-  createProviderSubmission,
   getProviderBooking,
   listProviderBookings,
-  rejectProviderBooking,
 } from "./provider-service.js";
+import { createQuotes } from "./quote-service.js";
+import {
+  clampLimit,
+  isQuoteId,
+  isTrackingId,
+  NOTE_MAX_LENGTH,
+  parseShopHandoffUrl,
+  parseShopOrderRef,
+  parseText,
+} from "./validation.js";
 
-const json = (data: unknown, status = 200): Response =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+const SUBMISSION_TARGETS: readonly SubmissionTarget[] = ["rates", "zones", "providers", "modes"];
+const SUBMISSION_OPERATIONS: readonly SubmissionOperation[] = ["create", "update"];
+const SUBMISSION_STATUSES: readonly SubmissionStatus[] = ["pending", "approved", "rejected"];
+const PROVIDER_BOOKING_STATUSES: readonly ProviderBookingStatus[] = ["pending", "accepted", "rejected", "expired"];
+const SUBMISSION_SOURCE_MAX_LENGTH = 500;
+const SUBMITTED_BY_MAX_LENGTH = 120;
 
-const fail = (code: string, message: string, status: number): Response =>
-  json({ error: { code, message } }, status);
+const json = (data: unknown, status = 200): Response => Response.json(data, { status });
 
-const empty = (status: number, headers: HeadersInit): Response => new Response(null, { status, headers });
+const fail = (code: string, message: string, status: number): Response => json({ error: { code, message } }, status);
 
-const methodNotAllowed = (allowedMethods: string[]): Response =>
-  new Response(
-    JSON.stringify({
-      error: {
-        code: "method_not_allowed",
-        message: `Method not allowed. Use ${allowedMethods.join(" or ")}.`,
-      },
-    }),
-    {
-      status: 405,
-      headers: {
-        allow: allowedMethods.join(", "),
-        "content-type": "application/json",
-      },
-    },
-  );
+/** Thrown by the parsing helpers below and turned into a 400 by the main handler. */
+class InvalidRequest extends Error {}
 
-const options = (allowedMethods: string[]): Response =>
-  empty(204, {
-    allow: allowedMethods.join(", "),
-  });
+type Handler = () => Promise<Response>;
 
-const head = (response: Response): Response => {
-  const headers = new Headers(response.headers);
-  const contentLength = headers.get("content-length");
-  if (contentLength !== null) headers.set("content-length", contentLength);
-  return new Response(null, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
-};
+/** Runs the handler for the request's method, and answers HEAD, OPTIONS and 405 for all of them. */
+async function route(method: string, handlers: { GET?: Handler; POST?: Handler }): Promise<Response> {
+  if (method === "GET" && handlers.GET) return await handlers.GET();
+  if (method === "POST" && handlers.POST) return await handlers.POST();
+  if (method === "HEAD" && handlers.GET) return new Response(null, await handlers.GET());
 
-async function handleReadRoute(method: string, handler: () => Promise<Response> | Response): Promise<Response> {
-  const allowedMethods = ["GET", "HEAD", "OPTIONS"];
-  if (method === "OPTIONS") return options(allowedMethods);
-  if (method === "HEAD") return head(await handler());
-  if (method === "GET") return await handler();
-  return methodNotAllowed(allowedMethods);
+  const allowed = [...(handlers.GET ? ["GET", "HEAD"] : []), ...(handlers.POST ? ["POST"] : []), "OPTIONS"];
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: allowed.join(", ") } });
+  const response = fail("method_not_allowed", `Method not allowed. Use ${allowed.join(" or ")}.`, 405);
+  response.headers.set("allow", allowed.join(", "));
+  return response;
 }
 
-async function handleWriteRoute(method: string, handler: () => Promise<Response> | Response): Promise<Response> {
-  const allowedMethods = ["POST", "OPTIONS"];
-  if (method === "OPTIONS") return options(allowedMethods);
-  if (method === "POST") return await handler();
-  return methodNotAllowed(allowedMethods);
+type JsonObject = Record<string, unknown>;
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function parseJsonBody<T>(request: Request): Promise<T | Response> {
+async function readBody(request: Request, options: { optional?: boolean } = {}): Promise<JsonObject> {
+  const text = await request.text();
+  if (options.optional && text.trim() === "") return {};
+  let body: unknown;
   try {
-    return (await request.json()) as T;
+    body = JSON.parse(text);
   } catch {
-    return fail("invalid_request", "Request body must be valid JSON", 400);
+    throw new InvalidRequest("Request body must be valid JSON");
   }
+  if (!isObject(body)) throw new InvalidRequest("Request body must be a JSON object");
+  return body;
+}
+
+function requireText(value: unknown, field: string, maxLength: number): string {
+  const text = parseText(value, maxLength);
+  if (text === null) throw new InvalidRequest(`${field} must be a non-empty string up to ${maxLength} characters`);
+  return text;
+}
+
+function readOptionalNote(body: JsonObject): string | undefined {
+  return body.note === undefined ? undefined : requireText(body.note, "note", NOTE_MAX_LENGTH);
+}
+
+function requireOneOf<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
+  if (!(allowed as readonly unknown[]).includes(value)) throw new InvalidRequest(`${field} must be one of ${allowed.join(", ")}`);
+  return value as T;
+}
+
+/** Like requireOneOf, for a query parameter that may be left out or blank. */
+function readFilter<T extends string>(url: URL, name: string, allowed: readonly T[]): T | undefined {
+  const value = url.searchParams.get(name);
+  return value ? requireOneOf(value, allowed, name) : undefined;
+}
+
+async function asModerator(request: Request, env: Env, handler: (moderator: string) => Promise<Response>): Promise<Response> {
+  const moderator = authenticateModerator(env, request);
+  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
+  return await handler(moderator);
+}
+
+async function asProvider(
+  request: Request,
+  env: Env,
+  handler: (account: ProviderAccount) => Promise<Response>,
+): Promise<Response> {
+  const account = await authenticateProvider(env.itafika, request);
+  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
+  return await handler(account);
 }
 
 async function handleQuotes(request: Request, env: Env): Promise<Response> {
-  const body = await parseJsonBody<Partial<QuoteRequest>>(request);
-  if (body instanceof Response) return body;
-
-  const { origin_zone_id, destination_zone_id, package_weight_kg } = body;
+  const { origin_zone_id, destination_zone_id, package_weight_kg } = await readBody(request);
   if (typeof origin_zone_id !== "string" || typeof destination_zone_id !== "string") {
-    return fail("invalid_request", "origin_zone_id and destination_zone_id are required", 400);
+    throw new InvalidRequest("origin_zone_id and destination_zone_id are required");
   }
-  if (typeof package_weight_kg !== "number" || !(package_weight_kg > 0)) {
-    return fail("invalid_request", "package_weight_kg must be a positive number", 400);
+  if (typeof package_weight_kg !== "number" || !Number.isFinite(package_weight_kg) || package_weight_kg <= 0) {
+    throw new InvalidRequest("package_weight_kg must be a positive number");
   }
 
   const result = await createQuotes(env.itafika, { origin_zone_id, destination_zone_id, package_weight_kg });
@@ -132,597 +158,320 @@ async function handleQuotes(request: Request, env: Env): Promise<Response> {
   return json(result.body);
 }
 
-interface DeliveryCreateBody {
-  quote_id?: unknown;
-  shop_order_ref?: unknown;
-  shop_handoff_url?: unknown;
-  sender?: unknown;
-  recipient?: unknown;
-  package_description?: unknown;
-  instructions?: unknown;
-  alternate_collector?: unknown;
-}
-
+/** Stores references only. Customer contact details stay with the shop (ADR 0025). */
 async function handleCreateDelivery(request: Request, env: Env): Promise<Response> {
-  const body = await parseJsonBody<DeliveryCreateBody>(request);
-  if (body instanceof Response) return body;
+  const body = await readBody(request);
+  if (!isQuoteId(body.quote_id)) throw new InvalidRequest("quote_id must be a valid quote identifier");
 
-  if (typeof body.quote_id !== "string" || !isQuoteId(body.quote_id)) {
-    return fail("invalid_request", "quote_id must be a valid quote identifier", 400);
+  const shop_order_ref = parseShopOrderRef(body.shop_order_ref);
+  if (shop_order_ref === null) throw new InvalidRequest("shop_order_ref is required");
+
+  const booking: DeliveryRequest = { quote_id: body.quote_id, shop_order_ref };
+  if (body.shop_handoff_url !== undefined && body.shop_handoff_url !== null) {
+    const url = parseShopHandoffUrl(body.shop_handoff_url);
+    if (url === null) throw new InvalidRequest("shop_handoff_url must be a valid http or https URL");
+    booking.shop_handoff_url = url;
   }
 
-  const shopOrderRef = parseShopOrderRef(body.shop_order_ref);
-  if (shopOrderRef === null) {
-    return fail("invalid_request", "shop_order_ref is required", 400);
-  }
-
-  const requestBody = {
-    quote_id: body.quote_id,
-    shop_order_ref: shopOrderRef,
-  } as const;
-
-  const deliveryRequest = {
-    ...requestBody,
-  } as {
-    quote_id: string;
-    shop_order_ref: string;
-    shop_handoff_url?: string;
-    sender?: { name: string; phone: string; id_number?: string };
-    recipient?: { name: string; phone: string; id_number?: string };
-    package_description?: string;
-    instructions?: string;
-    alternate_collector?: { name: string; phone: string; id_number?: string };
-  };
-
-  const handoffUrl = parseShopHandoffUrl(body.shop_handoff_url);
-  if (body.shop_handoff_url !== undefined && handoffUrl === null) {
-    return fail("invalid_request", "shop_handoff_url must be a valid URL", 400);
-  }
-  if (handoffUrl !== null) deliveryRequest.shop_handoff_url = handoffUrl;
-
-  if (body.sender !== undefined) {
-    const sender = parseContact(body.sender);
-    if (sender === null) return fail("invalid_request", "sender.name and sender.phone must be valid", 400);
-    deliveryRequest.sender = sender;
-  }
-
-  if (body.recipient !== undefined) {
-    const recipient = parseContact(body.recipient);
-    if (recipient === null) return fail("invalid_request", "recipient.name and recipient.phone must be valid", 400);
-    deliveryRequest.recipient = recipient;
-  }
-
-  if (body.package_description !== undefined) {
-    const packageDescription = parsePackageDescription(body.package_description);
-    if (packageDescription === null) {
-      return fail("invalid_request", "package_description must be a non-empty string up to 500 characters", 400);
-    }
-    deliveryRequest.package_description = packageDescription;
-  }
-
-  if (body.instructions !== undefined) {
-    const instructions = parseInstructions(body.instructions);
-    if (instructions === null) {
-      return fail("invalid_request", "instructions must be a non-empty string up to 500 characters", 400);
-    }
-    deliveryRequest.instructions = instructions;
-  }
-
-  if (body.alternate_collector !== undefined) {
-    const alternateCollector = parseContact(body.alternate_collector);
-    if (alternateCollector === null) {
-      return fail("invalid_request", "alternate_collector.name and alternate_collector.phone must be valid", 400);
-    }
-    deliveryRequest.alternate_collector = alternateCollector;
-  }
-
-  const delivery = await bookDelivery(env.itafika, deliveryRequest);
-  if (!delivery) return fail("not_found", "The quote_id is unknown or has expired", 404);
+  const delivery = await bookDelivery(env.itafika, booking);
+  if (!delivery) return fail("not_found", "The quote_id is unknown, expired, or already booked", 404);
   return json(delivery, 201);
 }
 
-const TRACKING_EVENT_STATUSES = new Set([
-  "booking_requested",
-  "booking_confirmed",
-  "package_picked",
-  "in_transit",
-  "at_sorting_hub",
-  "ready_for_pickup",
-  "delivered",
-  "delivery_cancelled",
-]);
-
-interface TrackingEventBody {
-  status?: unknown;
-  note?: unknown;
-}
-
 async function handleCreateTrackingEvent(request: Request, env: Env, trackingId: string): Promise<Response> {
-  const body = await parseJsonBody<TrackingEventBody>(request);
-  if (body instanceof Response) return body;
+  const body = await readBody(request);
+  if (!isTrackingStatus(body.status)) throw new InvalidRequest("status must be a tracking status");
+  const note = readOptionalNote(body);
 
-  if (typeof body.status !== "string" || !TRACKING_EVENT_STATUSES.has(body.status)) {
-    return fail("invalid_request", "status is required", 400);
+  // This route needs no sign-in, so it must not answer a booking on the provider's behalf.
+  if (await hasPendingProviderTask(env.itafika, trackingId)) {
+    return fail("invalid_task_state", "the provider has not answered this booking yet", 409);
   }
 
-  const event = { status: body.status } as { status: string; note?: string };
-  if (body.note !== undefined) {
-    const note = parseTrackingNote(body.note);
-    if (note === null) {
-      return fail("invalid_request", "note must be a non-empty string up to 500 characters", 400);
-    }
-    event.note = note;
-  }
-
-  const result = await appendTrackingEvent(
-    env.itafika,
-    trackingId,
-    event as never,
-    new Date().toISOString(),
-  );
+  const result = await appendTrackingEvent(env.itafika, trackingId, { status: body.status, note }, new Date().toISOString(), "manual");
   if (result === "not_found") return fail("not_found", "Unknown tracking ID", 404);
-  if (result === "invalid_transition") return fail("invalid_status_transition", "tracking status cannot move backwards", 409);
+  if (result === "invalid_transition") return invalidTransition();
   return json(result, 201);
 }
 
-const SUBMISSION_TARGETS = new Set<SubmissionTarget>(["rates", "zones", "providers", "modes"]);
-const SUBMISSION_OPERATIONS = new Set<"create" | "update">(["create", "update"]);
-const SUBMISSION_STATUSES = new Set<SubmissionStatus>(["pending", "approved", "rejected"]);
-const PROVIDER_BOOKING_STATUSES = new Set(["pending", "accepted", "rejected", "expired"]);
-const PROVIDER_BOOKING_EVENT_STATUSES = new Set([
-  "package_picked",
-  "in_transit",
-  "at_sorting_hub",
-  "ready_for_pickup",
-  "delivered",
-]);
+const invalidTransition = (): Response =>
+  fail("invalid_status_transition", "the delivery cannot move from its current status to this one", 409);
 
-interface SubmissionBody {
-  target?: unknown;
-  operation?: unknown;
-  payload?: unknown;
-  source?: unknown;
-  submitted_by?: unknown;
+function readSubmission(body: JsonObject): Omit<SubmissionCreateRequest, "submitted_by"> {
+  const target = requireOneOf(body.target, SUBMISSION_TARGETS, "target");
+  const operation = requireOneOf(body.operation, SUBMISSION_OPERATIONS, "operation");
+  if (!isObject(body.payload)) throw new InvalidRequest("payload must be an object");
+  const source = requireText(body.source, "source", SUBMISSION_SOURCE_MAX_LENGTH);
+  return { target, operation, payload: body.payload, source };
+}
+
+async function saveSubmission(env: Env, input: SubmissionCreateRequest): Promise<Response> {
+  try {
+    const submission = await createSubmission(env.itafika, input, new Date().toISOString());
+    if (!submission) throw new InvalidRequest("payload is not valid for the given target");
+    return json(submission, 201);
+  } catch (error) {
+    if (error instanceof PlaceIdTaken) return fail("id_taken", "another place already uses this id", 409);
+    throw error;
+  }
+}
+
+/** Cloudflare sets this header itself, so a sender cannot fake it. It is missing only in local runs. */
+async function isSendingTooFast(request: Request, env: Env): Promise<boolean> {
+  const address = request.headers.get("cf-connecting-ip");
+  return address !== null && !(await env.submission_limit.limit({ key: address })).success;
 }
 
 async function handleCreateSubmission(request: Request, env: Env): Promise<Response> {
-  const body = await parseJsonBody<SubmissionBody>(request);
-  if (body instanceof Response) return body;
-
-  if (typeof body.target !== "string" || !SUBMISSION_TARGETS.has(body.target as SubmissionTarget)) {
-    return fail("invalid_request", "target must be one of rates, zones, providers, modes", 400);
-  }
-  if (typeof body.operation !== "string" || !SUBMISSION_OPERATIONS.has(body.operation as "create" | "update")) {
-    return fail("invalid_request", "operation must be create or update", 400);
-  }
-  if (typeof body.payload !== "object" || body.payload === null) {
-    return fail("invalid_request", "payload must be an object", 400);
-  }
-  if (typeof body.source !== "string" || body.source.trim().length === 0) {
-    return fail("invalid_request", "source is required", 400);
-  }
-  if (typeof body.submitted_by !== "string" || body.submitted_by.trim().length === 0) {
-    return fail("invalid_request", "submitted_by is required", 400);
-  }
-
-  const input: SubmissionInput = {
-    target: body.target as SubmissionTarget,
-    operation: body.operation as "create" | "update",
-    payload: body.payload,
-    source: body.source,
-    submitted_by: body.submitted_by,
-  };
-  const submission = await createSubmission(env.itafika, input, new Date().toISOString());
-  if (!submission) return fail("invalid_request", "payload is not valid for the given target", 400);
-  return json(submission, 201);
+  if (await isSendingTooFast(request, env)) return fail("rate_limited", "too many submissions, try again in a minute", 429);
+  const body = await readBody(request);
+  const submission = readSubmission(body);
+  const submitted_by = requireText(body.submitted_by, "submitted_by", SUBMITTED_BY_MAX_LENGTH);
+  return await saveSubmission(env, { ...submission, submitted_by });
 }
 
-async function handleProviderCreateSubmission(request: Request, env: Env): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const body = await parseJsonBody<SubmissionBody>(request);
-  if (body instanceof Response) return body;
-
-  if (body.target !== "rates") {
-    return fail("invalid_request", "provider submissions are limited to rates", 400);
-  }
-
-  if (typeof body.operation !== "string" || !SUBMISSION_OPERATIONS.has(body.operation as "create" | "update")) {
-    return fail("invalid_request", "operation must be create or update", 400);
-  }
-  if (typeof body.payload !== "object" || body.payload === null) {
-    return fail("invalid_request", "payload must be an object", 400);
-  }
-  if (typeof body.source !== "string" || body.source.trim().length === 0) {
-    return fail("invalid_request", "source is required", 400);
-  }
-
-  const payload = body.payload as Record<string, unknown>;
-  if (payload.provider_id !== account.provider_id) {
+async function handleProviderSubmission(request: Request, env: Env, account: ProviderAccount): Promise<Response> {
+  const submission = readSubmission(await readBody(request));
+  if (submission.target !== "rates") throw new InvalidRequest("provider submissions are limited to rates");
+  if (submission.payload.provider_id !== account.provider_id) {
     return fail("forbidden", "provider cannot submit another provider's data", 403);
   }
-
-  const submission = await createProviderSubmission(
-    env.itafika,
-    account,
-    {
-      target: "rates",
-      operation: body.operation as "create" | "update",
-      payload: body.payload,
-      source: body.source,
-      submitted_by: account.display_name,
-    },
-    new Date().toISOString(),
-  );
-  if (!submission) return fail("invalid_request", "payload is not valid for the given target", 400);
-  return json(submission, 201);
+  return await saveSubmission(env, { ...submission, submitted_by: account.display_name });
 }
 
-async function noteFrom(request: Request): Promise<string | null> {
-  const body = await parseJsonBody<{ note?: unknown }>(request);
-  if (body instanceof Response) return null;
-  return typeof body.note === "string" ? body.note : null;
-}
-
-async function handleReviewSubmission(
-  request: Request,
-  env: Env,
-  id: string,
-  action: "approve" | "reject",
-): Promise<Response> {
-  const moderator = authenticateModerator(env, request);
-  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
-
-  const note = await noteFrom(request);
-  if (action === "reject" && (note === null || note.trim().length === 0)) {
-    return fail("invalid_request", "reject requires a non-empty note", 400);
+function reviewResponse(result: ReviewResult): Response {
+  if (result.ok) return json(result.submission);
+  switch (result.reason) {
+    case "not_found":
+      return fail("not_found", "Unknown submission", 404);
+    case "already_reviewed":
+      return fail("already_reviewed", "submission is not pending", 409);
+    case "row_exists":
+      return fail("row_exists", "submission target already exists", 409);
+    case "row_missing":
+      return fail("row_missing", "submission target does not exist", 404);
+    case "invalid_payload":
+      return fail("invalid_request", "submission payload is not applicable", 400);
   }
-
-  const now = new Date().toISOString();
-  const result =
-    action === "approve"
-      ? await approveSubmission(env.itafika, id, moderator, note, now)
-      : await rejectSubmission(env.itafika, id, moderator, note, now);
-
-  if (!result.ok) {
-    if (result.reason === "not_found") return fail("not_found", "Unknown submission", 404);
-    if (result.reason === "already_reviewed") return fail("already_reviewed", "submission is not pending", 409);
-    if (result.reason === "row_exists") return fail("row_exists", "submission target already exists", 409);
-    if (result.reason === "row_missing") return fail("row_missing", "submission target does not exist", 404);
-    return fail("invalid_request", "submission payload is not applicable", 400);
-  }
-  return json(result.submission);
 }
 
-async function handleSubmissionDetail(request: Request, env: Env, id: string): Promise<Response> {
-  const moderator = authenticateModerator(env, request);
-  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
-
-  const detail = await getSubmissionDetails(env.itafika, id);
-  if (!detail) return fail("not_found", "Unknown submission", 404);
-  return json(detail);
-}
-
-async function handleChangeLog(request: Request, env: Env, url: URL): Promise<Response> {
-  const moderator = authenticateModerator(env, request);
-  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
-
-  const target = url.searchParams.get("target");
-  if (target !== null && !SUBMISSION_TARGETS.has(target as SubmissionTarget)) {
-    return fail("invalid_request", "target must be one of rates, zones, providers, modes", 400);
-  }
-  const rowKey = url.searchParams.get("row_key") ?? undefined;
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+  const { method } = request;
+  const db = env.itafika;
+  const query = (name: string) => url.searchParams.get(name) || undefined;
   const limit = clampLimit(url.searchParams.get("limit"));
-  const changes = await getChangeLog(env.itafika, {
-    target: (target as SubmissionTarget | null) ?? undefined,
-    row_key: rowKey,
-    limit,
+
+  switch (url.pathname) {
+    case "/v1/zones":
+      return await route(method, {
+        GET: async () =>
+          json({
+            zones: await listZones(db, { type: query("type") as ZoneType | undefined, town: query("town"), county: query("county") }, limit),
+          }),
+      });
+    case "/v1/zones/search":
+      return await route(method, {
+        GET: async () => {
+          const q = query("q")?.trim();
+          if (!q) throw new InvalidRequest("query parameter q is required");
+          return json({ zones: await searchZones(db, q, limit) });
+        },
+      });
+    case "/v1/freshness":
+      return await route(method, { GET: async () => json({ freshness: await listFreshness(db) }) });
+    case "/v1/modes":
+      return await route(method, { GET: async () => json({ modes: await listModes(db) }) });
+    case "/v1/options":
+      return await route(method, {
+        GET: async () => {
+          const originZoneId = query("origin_zone_id");
+          const destinationTown = query("destination_town");
+          if (!originZoneId || !destinationTown) throw new InvalidRequest("origin_zone_id and destination_town are required");
+          return json(await listOptions(db, originZoneId, destinationTown, query("mode")));
+        },
+      });
+    case "/v1/quotes":
+      return await route(method, { POST: () => handleQuotes(request, env) });
+    case "/v1/deliveries":
+      return await route(method, { POST: () => handleCreateDelivery(request, env) });
+    case "/v1/export":
+      return await route(method, { GET: async () => json(await exportReferenceData(db, new Date().toISOString())) });
+    case "/v1/export/latest":
+      return await route(method, {
+        GET: async () => {
+          const snapshot = await readReferenceExportSnapshot(env.reference_exports);
+          return snapshot ? json(snapshot) : fail("export_unavailable", "No export snapshot is available yet", 503);
+        },
+      });
+    case "/v1/submissions":
+      return await route(method, {
+        GET: () =>
+          asModerator(request, env, async () => {
+            const status = readFilter(url, "status", SUBMISSION_STATUSES);
+            const target = readFilter(url, "target", SUBMISSION_TARGETS);
+            return json({ submissions: await listSubmissions(db, status, target, limit) });
+          }),
+        POST: () => handleCreateSubmission(request, env),
+      });
+    case "/v1/change-log":
+      return await route(method, {
+        GET: () =>
+          asModerator(request, env, async () => {
+            const target = readFilter(url, "target", SUBMISSION_TARGETS);
+            return json({ changes: await listChangeLog(db, { target, row_key: query("row_key"), limit }) });
+          }),
+      });
+    case "/v1/provider/me":
+      return await route(method, { GET: () => asProvider(request, env, async (account) => json({ account })) });
+    case "/v1/provider/submissions":
+      return await route(method, {
+        POST: () => asProvider(request, env, (account) => handleProviderSubmission(request, env, account)),
+      });
+    case "/v1/provider/bookings":
+      return await route(method, {
+        GET: () =>
+          asProvider(request, env, async (account) => {
+            const status = readFilter(url, "status", PROVIDER_BOOKING_STATUSES);
+            return json({ bookings: await listProviderBookings(db, account.provider_id, status, limit) });
+          }),
+      });
+  }
+
+  const [, , collection, id, action, extra] = url.pathname.split("/").map(decodeURIComponent);
+  if (collection === "submissions" && id && extra === undefined) return await handleSubmission(request, env, id, action);
+  if (collection === "deliveries" && id && extra === undefined) return await handleDelivery(request, env, id, action);
+
+  const booking = url.pathname.match(/^\/v1\/provider\/bookings\/([^/]+)(?:\/(accept|reject|events))?$/);
+  if (booking) return await handleProviderBooking(request, env, decodeURIComponent(booking[1]!), booking[2]);
+
+  return fail("not_found", "Unknown API path", 404);
+}
+
+async function handleSubmission(request: Request, env: Env, id: string, action: string | undefined): Promise<Response> {
+  const db = env.itafika;
+  const now = new Date().toISOString();
+
+  if (action === undefined) {
+    return await route(request.method, {
+      GET: () =>
+        asModerator(request, env, async () => {
+          const detail = await getSubmissionDetails(db, id);
+          return detail ? json(detail) : fail("not_found", "Unknown submission", 404);
+        }),
+    });
+  }
+  if (action === "approve") {
+    return await route(request.method, {
+      POST: () =>
+        asModerator(request, env, async (moderator) => {
+          const note = readOptionalNote(await readBody(request, { optional: true }));
+          return reviewResponse(await approveSubmission(db, id, moderator, note ?? null, now));
+        }),
+    });
+  }
+  if (action === "reject") {
+    return await route(request.method, {
+      POST: () =>
+        asModerator(request, env, async (moderator) => {
+          const note = requireText((await readBody(request)).note, "note", NOTE_MAX_LENGTH);
+          return reviewResponse(await rejectSubmission(db, id, moderator, note, now));
+        }),
+    });
+  }
+  return fail("not_found", "Unknown API path", 404);
+}
+
+async function handleDelivery(request: Request, env: Env, trackingId: string, action: string | undefined): Promise<Response> {
+  const requireTrackingId = () => {
+    if (!isTrackingId(trackingId)) throw new InvalidRequest("tracking_id must be a valid tracking identifier");
+  };
+  if (action === "track") {
+    return await route(request.method, {
+      GET: async () => {
+        requireTrackingId();
+        const result = await trackDelivery(env.itafika, trackingId);
+        return result ? json(result) : fail("not_found", "Unknown tracking ID", 404);
+      },
+    });
+  }
+  if (action === "events") {
+    return await route(request.method, {
+      POST: async () => {
+        requireTrackingId();
+        return await handleCreateTrackingEvent(request, env, trackingId);
+      },
+    });
+  }
+  return fail("not_found", "Unknown API path", 404);
+}
+
+async function handleProviderBooking(request: Request, env: Env, id: string, action: string | undefined): Promise<Response> {
+  const db = env.itafika;
+  const now = new Date().toISOString();
+
+  if (action === undefined) {
+    return await route(request.method, {
+      GET: () =>
+        asProvider(request, env, async (account) => {
+          const booking = await getProviderBooking(db, account.provider_id, id);
+          return booking ? json(booking) : fail("not_found", "Unknown booking", 404);
+        }),
+    });
+  }
+
+  return await route(request.method, {
+    POST: () =>
+      asProvider(request, env, async (account) => {
+        if (action === "events") {
+          const body = await readBody(request);
+          if (!isPhysicalTrackingStatus(body.status)) throw new InvalidRequest("status must be a physical tracking status");
+          const result = await appendProviderBookingEvent(db, account.provider_id, id, now, body.status, readOptionalNote(body));
+          if (result.ok) return json(result.booking);
+          if (result.reason === "not_found") return fail("not_found", "Unknown booking", 404);
+          if (result.reason === "invalid_task_state") return fail("invalid_task_state", "booking must be accepted first", 409);
+          return invalidTransition();
+        }
+
+        const answer =
+          action === "accept"
+            ? ({ status: "accepted", accountId: account.id, now } as const)
+            : ({
+                status: "rejected",
+                accountId: account.id,
+                now,
+                note: requireText((await readBody(request)).note, "note", NOTE_MAX_LENGTH),
+              } as const);
+        const result = await answerProviderBooking(db, account.provider_id, id, answer);
+        if (result.ok) return json(result.booking);
+        if (result.reason === "not_found") return fail("not_found", "Unknown booking", 404);
+        return fail("invalid_task_state", "booking has already been answered or has expired", 409);
+      }),
   });
-  return json({ changes });
-}
-
-async function handleProviderMe(request: Request, env: Env): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-  return json({
-    account: {
-      id: account.id,
-      provider_id: account.provider_id,
-      display_name: account.display_name,
-      status: account.status,
-    },
-  });
-}
-
-async function handleProviderBookings(request: Request, env: Env, url: URL): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const statusParam = url.searchParams.get("status");
-  if (statusParam !== null && !PROVIDER_BOOKING_STATUSES.has(statusParam)) {
-    return fail("invalid_request", "status must be pending, accepted, rejected, or expired", 400);
-  }
-
-  const bookings = await listProviderBookings(
-    env.itafika,
-    account.provider_id,
-    statusParam === null ? undefined : (statusParam as "pending" | "accepted" | "rejected" | "expired"),
-  );
-  return json({ bookings });
-}
-
-async function handleProviderBookingDetail(request: Request, env: Env, id: string): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const booking = await getProviderBooking(env.itafika, account.provider_id, id);
-  if (!booking) return fail("not_found", "Unknown booking", 404);
-  return json({ booking: booking.booking, delivery: booking.delivery, quote: booking.quote });
-}
-
-async function handleProviderBookingAccept(request: Request, env: Env, id: string): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const result = await acceptProviderBooking(env.itafika, account.provider_id, id, account.id, new Date().toISOString());
-  if (!result.ok) {
-    if (result.reason === "not_found") return fail("not_found", "Unknown booking", 404);
-    return fail("invalid_task_state", "booking is not pending", 409);
-  }
-  return json(result.booking);
-}
-
-async function handleProviderBookingReject(request: Request, env: Env, id: string): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const note = await noteFrom(request);
-  if (note === null || note.trim().length === 0) {
-    return fail("invalid_request", "reject requires a non-empty note", 400);
-  }
-
-  const result = await rejectProviderBooking(env.itafika, account.provider_id, id, account.id, new Date().toISOString(), note);
-  if (!result.ok) {
-    if (result.reason === "not_found") return fail("not_found", "Unknown booking", 404);
-    return fail("invalid_task_state", "booking is not pending", 409);
-  }
-  return json(result.booking);
-}
-
-async function handleProviderBookingEvent(request: Request, env: Env, id: string): Promise<Response> {
-  const account = await authenticateProvider(env.itafika, request);
-  if (!account) return fail("unauthorized", "valid provider credentials are required", 401);
-
-  const body = await parseJsonBody<{ status?: unknown; note?: unknown }>(request);
-  if (body instanceof Response) return body;
-  if (typeof body.status !== "string" || !PROVIDER_BOOKING_EVENT_STATUSES.has(body.status)) {
-    return fail("invalid_request", "status must be a physical tracking status", 400);
-  }
-
-  const note = typeof body.note === "string" ? body.note : undefined;
-  const result = await appendProviderBookingEvent(
-    env.itafika,
-    account.provider_id,
-    id,
-    new Date().toISOString(),
-    body.status as "package_picked" | "in_transit" | "at_sorting_hub" | "ready_for_pickup" | "delivered",
-    note,
-  );
-  if (!result.ok) {
-    if (result.reason === "not_found") return fail("not_found", "Unknown booking", 404);
-    if (result.reason === "invalid_task_state") return fail("invalid_task_state", "booking must be accepted first", 409);
-    return fail("invalid_status_transition", "tracking status cannot move backwards", 409);
-  }
-  return json(result.booking);
-}
-
-async function handleExport(request: Request, env: Env): Promise<Response> {
-  return await handleReadRoute(request.method, async () => {
-    const data = await exportReferenceData(env.itafika, new Date().toISOString());
-    return json(data);
-  });
-}
-
-async function handleExportLatest(request: Request, env: Env): Promise<Response> {
-  return await handleReadRoute(request.method, async () => {
-    const snapshot = await readReferenceExportSnapshot(env.reference_exports);
-    if (!snapshot) return fail("export_unavailable", "No export snapshot is available yet", 503);
-    return json(snapshot);
-  });
-}
-
-async function handleModeratorListSubmissions(request: Request, env: Env, url: URL): Promise<Response> {
-  const moderator = authenticateModerator(env, request);
-  if (!moderator) return fail("unauthorized", "valid moderator credentials are required", 401);
-
-  const statusParam = url.searchParams.get("status");
-  if (statusParam !== null && !SUBMISSION_STATUSES.has(statusParam as SubmissionStatus)) {
-    return fail("invalid_request", "status must be pending, approved, or rejected", 400);
-  }
-
-  const targetParam = url.searchParams.get("target");
-  if (targetParam !== null && !SUBMISSION_TARGETS.has(targetParam as SubmissionTarget)) {
-    return fail("invalid_request", "target must be one of rates, zones, providers, modes", 400);
-  }
-
-  const submissions = await listSubmissions(env.itafika, statusParam as SubmissionStatus | undefined, targetParam as SubmissionTarget | undefined);
-  return json({ submissions });
 }
 
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
-    const { pathname } = url;
-    const { method } = request;
+    if (url.pathname !== "/v1" && !url.pathname.startsWith("/v1/")) return await env.ASSETS.fetch(request);
 
     try {
-      if (pathname === "/v1/zones") {
-        return await handleReadRoute(method, async () => {
-          const type = url.searchParams.get("type") as ZoneType | null;
-          const town = url.searchParams.get("town");
-          const county = url.searchParams.get("county");
-          const zones = await listZones(
-            env.itafika,
-            { type: type ?? undefined, town: town ?? undefined, county: county ?? undefined },
-            clampLimit(url.searchParams.get("limit")),
-          );
-          return json({ zones });
-        });
-      }
-
-      if (pathname === "/v1/zones/search") {
-        return await handleReadRoute(method, async () => {
-          const q = url.searchParams.get("q");
-          if (!q) return fail("invalid_request", "query parameter q is required", 400);
-          const zones = await searchZones(env.itafika, q, clampLimit(url.searchParams.get("limit")));
-          return json({ zones });
-        });
-      }
-
-      if (pathname === "/v1/freshness") {
-        return await handleReadRoute(method, async () => {
-          const freshness = await listFreshness(env.itafika);
-          return json({ freshness });
-        });
-      }
-
-      if (pathname === "/v1/modes") {
-        return await handleReadRoute(method, async () => {
-          const modes = await listModes(env.itafika);
-          return json({ modes });
-        });
-      }
-
-      if (pathname === "/v1/options") {
-        return await handleReadRoute(method, async () => {
-          const originZoneId = url.searchParams.get("origin_zone_id");
-          const destinationTown = url.searchParams.get("destination_town");
-          if (!originZoneId || !destinationTown) {
-            return fail("invalid_request", "origin_zone_id and destination_town are required", 400);
-          }
-          const mode = url.searchParams.get("mode") as ProviderType | null;
-          const result = await listOptions(env.itafika, originZoneId, destinationTown, mode ?? undefined);
-          return json(result);
-        });
-      }
-
-      if (pathname === "/v1/quotes") {
-        return await handleWriteRoute(method, async () => await handleQuotes(request, env));
-      }
-
-      if (pathname === "/v1/deliveries") {
-        return await handleWriteRoute(method, async () => await handleCreateDelivery(request, env));
-      }
-
-      if (pathname === "/v1/export") {
-        return await handleReadRoute(method, async () => await handleExport(request, env));
-      }
-
-      if (pathname === "/v1/export/latest") {
-        return await handleReadRoute(method, async () => await handleExportLatest(request, env));
-      }
-
-      if (pathname === "/v1/submissions") {
-        if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
-          if (method === "OPTIONS") return options(["GET", "HEAD", "POST", "OPTIONS"]);
-          return method === "HEAD"
-            ? head(await handleModeratorListSubmissions(request, env, url))
-            : await handleModeratorListSubmissions(request, env, url);
-        }
-        if (method === "POST") return await handleCreateSubmission(request, env);
-        return methodNotAllowed(["GET", "HEAD", "POST", "OPTIONS"]);
-      }
-
-      const submissionDetail = pathname.match(/^\/v1\/submissions\/([^/]+)$/);
-      if (submissionDetail) {
-        return await handleReadRoute(method, async () => await handleSubmissionDetail(request, env, decodeURIComponent(submissionDetail[1]!)));
-      }
-
-      const review = pathname.match(/^\/v1\/submissions\/([^/]+)\/(approve|reject)$/);
-      if (review) {
-        return await handleWriteRoute(method, async () =>
-          await handleReviewSubmission(request, env, decodeURIComponent(review[1]!), review[2] as "approve" | "reject"),
-        );
-      }
-
-      if (pathname === "/v1/change-log") {
-        return await handleReadRoute(method, async () => await handleChangeLog(request, env, url));
-      }
-
-      if (pathname === "/v1/provider/me") {
-        return await handleReadRoute(method, async () => await handleProviderMe(request, env));
-      }
-
-      if (pathname === "/v1/provider/submissions") {
-        return await handleWriteRoute(method, async () => await handleProviderCreateSubmission(request, env));
-      }
-
-      if (pathname === "/v1/provider/bookings") {
-        return await handleReadRoute(method, async () => await handleProviderBookings(request, env, url));
-      }
-
-      const providerBookingDetail = pathname.match(/^\/v1\/provider\/bookings\/([^/]+)$/);
-      if (providerBookingDetail) {
-        return await handleReadRoute(method, async () =>
-          await handleProviderBookingDetail(request, env, decodeURIComponent(providerBookingDetail[1]!)),
-        );
-      }
-
-      const providerBookingAction = pathname.match(/^\/v1\/provider\/bookings\/([^/]+)\/(accept|reject|events)$/);
-      if (providerBookingAction) {
-        const bookingId = decodeURIComponent(providerBookingAction[1]!);
-        const action = providerBookingAction[2]!;
-        if (action === "accept") {
-          return await handleWriteRoute(method, async () => await handleProviderBookingAccept(request, env, bookingId));
-        }
-        if (action === "reject") {
-          return await handleWriteRoute(method, async () => await handleProviderBookingReject(request, env, bookingId));
-        }
-        return await handleWriteRoute(method, async () => await handleProviderBookingEvent(request, env, bookingId));
-      }
-
-      const track = pathname.match(/^\/v1\/deliveries\/([^/]+)\/track$/);
-      if (track) {
-        return await handleReadRoute(method, async () => {
-          const trackingId = decodeURIComponent(track[1]!);
-          if (!isTrackingId(trackingId)) {
-            return fail("invalid_request", "tracking_id must be a valid tracking identifier", 400);
-          }
-          const result = await trackDelivery(env.itafika, trackingId);
-          if (!result) return fail("not_found", "Unknown tracking ID", 404);
-          return json(result);
-        });
-      }
-
-      const events = pathname.match(/^\/v1\/deliveries\/([^/]+)\/events$/);
-      if (events) {
-        return await handleWriteRoute(method, async () => {
-          const trackingId = decodeURIComponent(events[1]!);
-          if (!isTrackingId(trackingId)) {
-            return fail("invalid_request", "tracking_id must be a valid tracking identifier", 400);
-          }
-          return await handleCreateTrackingEvent(request, env, trackingId);
-        });
-      }
-
-      return env.ASSETS.fetch(request);
-    } catch {
+      return await handleApi(request, env, url);
+    } catch (error) {
+      if (error instanceof InvalidRequest) return fail("invalid_request", error.message, 400);
+      if (error instanceof URIError) return fail("invalid_request", "The path is not correctly encoded", 400);
+      console.error(`${request.method} ${url.pathname} failed`, error);
       return fail("internal_error", "Unexpected error", 500);
     }
   },
-  async scheduled(controller, env, ctx): Promise<void> {
-    ctx.waitUntil(
-      (async () => {
-        const generatedAt = new Date(controller.scheduledTime ?? Date.now()).toISOString();
-        const snapshot = await exportReferenceData(env.itafika, generatedAt);
-        await writeReferenceExportSnapshot(
-          env.reference_exports,
-          snapshot,
-          referenceExportArchiveKey(safeUtcTimestampKey(generatedAt)),
-        );
-        await runDailyMaintenance(env.itafika, generatedAt);
-      })(),
-    );
+
+  async scheduled(controller, env): Promise<void> {
+    const generatedAt = new Date(controller.scheduledTime).toISOString();
+    try {
+      const snapshot = await exportReferenceData(env.itafika, generatedAt);
+      await writeReferenceExportSnapshot(env.reference_exports, snapshot, referenceExportArchiveKey(safeUtcTimestampKey(generatedAt)));
+    } finally {
+      // Private data must still be cleaned up on a day the export fails.
+      await runDailyMaintenance(env.itafika, generatedAt);
+    }
   },
 } satisfies ExportedHandler<Env>;

@@ -8,39 +8,55 @@ import type { CollectionPoint, CollectionType, ProviderType, QuoteOption, QuoteR
  */
 export type AggregatedQuote = QuoteOption & { provider_id: string };
 
+/**
+ * Asks every provider at the same time. One provider failing must not hide the others,
+ * so its error is logged and it contributes nothing.
+ */
+async function askEach<T>(
+  providers: readonly LogisticsProviderInterface[],
+  question: string,
+  ask: (provider: LogisticsProviderInterface) => Promise<T[]>,
+): Promise<T[]> {
+  const ids = new Set<string>();
+  for (const { info } of providers) {
+    if (ids.has(info.id)) throw new Error(`duplicate provider adapter: ${info.id}`);
+    ids.add(info.id);
+  }
+
+  const answers = await Promise.all(
+    providers.map(async (provider) => {
+      try {
+        return await ask(provider);
+      } catch (error) {
+        console.error(`${question} failed for provider ${provider.info.id}`, error);
+        return [];
+      }
+    }),
+  );
+  return answers.flat();
+}
+
 export async function aggregateQuotes(
   providers: readonly LogisticsProviderInterface[],
   request: QuoteRequest,
 ): Promise<AggregatedQuote[]> {
-  const options: AggregatedQuote[] = [];
-  const seenProviderIds = new Set<string>();
+  const options = await askEach(providers, "quote", async (provider) => {
+    const quote = await provider.quote(request);
+    if (quote === null) return [];
 
-  for (const provider of providers) {
-    if (seenProviderIds.has(provider.info.id)) {
-      throw new Error(`duplicate provider adapter: ${provider.info.id}`);
-    }
-    seenProviderIds.add(provider.info.id);
-
-    try {
-      const quote = await provider.quote(request);
-      if (quote === null) continue;
-
-      const option: AggregatedQuote = {
-        provider_id: provider.info.id,
-        provider_type: provider.info.type,
-        provider_name: provider.info.name,
-        estimated_cost_kes: quote.estimated_cost_kes,
-        estimated_time: quote.estimated_time,
-        collection_type: quote.collection_type,
-      };
-      const reliability = quote.reliability_score ?? provider.info.reliability_score;
-      if (reliability !== undefined) option.reliability_score = reliability;
-      if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
-      options.push(option);
-    } catch {
-      continue;
-    }
-  }
+    const option: AggregatedQuote = {
+      provider_id: provider.info.id,
+      provider_type: provider.info.type,
+      provider_name: provider.info.name,
+      estimated_cost_kes: quote.estimated_cost_kes,
+      estimated_time: quote.estimated_time,
+      collection_type: quote.collection_type,
+    };
+    const reliability = quote.reliability_score ?? provider.info.reliability_score;
+    if (reliability !== undefined) option.reliability_score = reliability;
+    if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
+    return [option];
+  });
 
   options.sort(
     (a, b) =>
@@ -75,19 +91,11 @@ export async function aggregateCoverage(
   providers: readonly LogisticsProviderInterface[],
   query: CoverageQuery,
 ): Promise<AggregatedCoverage[]> {
-  const options: AggregatedCoverage[] = [];
-  const seenProviderIds = new Set<string>();
-
-  for (const provider of providers) {
-    if (seenProviderIds.has(provider.info.id)) {
-      throw new Error(`duplicate provider adapter: ${provider.info.id}`);
-    }
-    seenProviderIds.add(provider.info.id);
-
-    if (!provider.coverage) continue;
-    try {
-      for (const entry of await provider.coverage(query)) {
-        if (entry.collection_points.length === 0) continue;
+  const options = await askEach(providers, "coverage", async (provider) => {
+    const entries = (await provider.coverage?.(query)) ?? [];
+    return entries
+      .filter((entry) => entry.collection_points.length > 0)
+      .map((entry) => {
         const option: AggregatedCoverage = {
           provider_id: provider.info.id,
           provider_type: provider.info.type,
@@ -97,16 +105,13 @@ export async function aggregateCoverage(
         };
         if (provider.info.reliability_score !== undefined) option.reliability_score = provider.info.reliability_score;
         if (entry.from_cost_kes !== undefined) option.from_cost_kes = entry.from_cost_kes;
-        options.push(option);
-      }
-    } catch {
-      continue;
-    }
-  }
+        return option;
+      });
+  });
 
   options.sort(
     (a, b) =>
-      (a.from_cost_kes ?? Infinity) - (b.from_cost_kes ?? Infinity) ||
+      (a.from_cost_kes ?? Number.MAX_SAFE_INTEGER) - (b.from_cost_kes ?? Number.MAX_SAFE_INTEGER) ||
       (b.reliability_score ?? 0) - (a.reliability_score ?? 0),
   );
   return options;

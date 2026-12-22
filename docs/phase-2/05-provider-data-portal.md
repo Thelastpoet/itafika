@@ -38,8 +38,7 @@ CREATE INDEX idx_provider_accounts_provider
 
 In `packages/worker/src/policy.ts`:
 
-- [x] Add `createProviderAccountId()` returning `pa_<24 hex>`.
-- [x] Add `PROVIDER_ACCOUNT_ID_RE = /^pa_[a-f0-9]{24}$/`.
+- [x] Account ids are `pa_<24 hex>`, created by the token script.
 
 ## Provider Token Script
 

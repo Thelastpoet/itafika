@@ -9,10 +9,11 @@
 		"start": "wrangler dev",
 		"pretest": "pnpm --filter @itafika/portal build",
 		"test": "vitest run",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p tests",
 		"cf-typegen": "wrangler types",
 		"data:validate": "node scripts/validate-data.mjs",
 		"seed:build": "node scripts/build-seed.mjs",
+		"provider:token": "node scripts/create-provider-token.mjs",
 		"db:migrate:local": "wrangler d1 migrations apply itafika --local",
 		"db:migrate:remote": "wrangler d1 migrations apply itafika --remote",
 		"db:seed:local": "pnpm seed:build && wrangler d1 execute itafika --local --file=seed.sql",
@@ -23,11 +24,11 @@
 		"@itafika/core": "workspace:*"
 	},
 	"devDependencies": {
-		"@cloudflare/vitest-pool-workers": "^0.12.4",
-		"@types/node": "^25.9.2",
-		"csv-parse": "^5.6.0",
-		"typescript": "^5.5.2",
-		"vitest": "~3.2.0",
-		"wrangler": "^4.98.0"
+		"@cloudflare/vitest-plugin": "^1.13.0",
+		"@types/node": "^26.6.12",
+		"csv-parse": "^7.0.3",
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2",
+		"wrangler": "^4.176.0"
 	}
 }

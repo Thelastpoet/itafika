@@ -1,71 +1,25 @@
-import type { Submission, SubmissionInput } from "./moderation.js";
-import type { ProviderAccount } from "./provider-auth.js";
+import type {
+  PhysicalTrackingStatus,
+  ProviderBookingDetail,
+  ProviderBookingStatus,
+  ProviderBookingSummary,
+  TrackingStatus,
+} from "@itafika/core";
+
 import {
-  acceptProviderBookingTask,
   appendProviderTrackingEvent,
+  closeProviderBookingTask,
   getProviderBookingTaskForProvider,
   listProviderBookingTasks,
-  rejectProviderBookingTask,
-  type ProviderBookingTaskRow,
 } from "./db.js";
-import { createSubmission } from "./moderation.js";
 
-export interface ProviderBookingSummary {
-  id: string;
-  tracking_id: string;
-  status: ProviderBookingTaskRow["status"];
-  created_at: string;
-  expires_at: string;
-}
-
-export interface ProviderBookingDetail {
-  booking: {
-    id: string;
-    tracking_id: string;
-    status: ProviderBookingTaskRow["status"];
-    created_at: string;
-    expires_at: string;
-    responded_at: string | null;
-    response_note: string | null;
-  };
-  delivery: {
-    tracking_id: string;
-    status: string;
-    shop_order_ref: string | null;
-    shop_handoff_url: string | null;
-  };
-  quote: {
-    provider_name: string;
-    origin_zone_id: string;
-    destination_zone_id: string;
-    estimated_cost_kes: number;
-    estimated_time: string;
-  };
-}
-
-export async function createProviderSubmission(
+export async function listProviderBookings(
   db: D1Database,
-  account: ProviderAccount,
-  input: SubmissionInput,
-  now: string,
-): Promise<Submission | null> {
-  if (input.target !== "rates") return null;
-  const payload = input.payload as Record<string, unknown> | null;
-  if (typeof payload !== "object" || payload === null) return null;
-  if (payload.provider_id !== account.provider_id) return null;
-
-  return await createSubmission(
-    db,
-    {
-      ...input,
-      submitted_by: account.display_name,
-    },
-    now,
-  );
-}
-
-export async function listProviderBookings(db: D1Database, providerId: string, status?: ProviderBookingTaskRow["status"]): Promise<ProviderBookingSummary[]> {
-  return (await listProviderBookingTasks(db, providerId, status)).map((task) => ({
+  providerId: string,
+  status: ProviderBookingStatus | undefined,
+  limit: number,
+): Promise<ProviderBookingSummary[]> {
+  return (await listProviderBookingTasks(db, providerId, status, limit)).map((task) => ({
     id: task.id,
     tracking_id: task.delivery_tracking_id,
     status: task.status,
@@ -79,9 +33,6 @@ export async function getProviderBooking(
   providerId: string,
   id: string,
 ): Promise<ProviderBookingDetail | null> {
-  const task = await getProviderBookingTaskForProvider(db, id, providerId);
-  if (!task) return null;
-
   const row = await db
     .prepare(
       `SELECT
@@ -109,12 +60,12 @@ export async function getProviderBooking(
     .first<{
       id: string;
       delivery_tracking_id: string;
-      task_status: ProviderBookingTaskRow["status"];
+      task_status: ProviderBookingStatus;
       created_at: string;
       expires_at: string;
       responded_at: string | null;
       response_note: string | null;
-      delivery_status: string;
+      delivery_status: TrackingStatus;
       shop_order_ref: string | null;
       shop_handoff_url: string | null;
       provider_name: string;
@@ -152,39 +103,20 @@ export async function getProviderBooking(
   };
 }
 
-export async function acceptProviderBooking(
+type BookingResult<Reason extends string> =
+  | { ok: true; booking: ProviderBookingDetail }
+  | { ok: false; reason: "not_found" | "invalid_task_state" | Reason };
+
+export async function answerProviderBooking(
   db: D1Database,
   providerId: string,
   id: string,
-  accountId: string,
-  now: string,
-): Promise<{ ok: true; booking: ProviderBookingDetail } | { ok: false; reason: "not_found" | "invalid_task_state" }> {
+  answer: { status: "accepted"; accountId: string; now: string } | { status: "rejected"; accountId: string; now: string; note: string },
+): Promise<BookingResult<never>> {
   const task = await getProviderBookingTaskForProvider(db, id, providerId);
   if (!task) return { ok: false, reason: "not_found" };
-  if (task.status !== "pending") return { ok: false, reason: "invalid_task_state" };
-
-  await acceptProviderBookingTask(db, task, accountId, now);
-  const booking = await getProviderBooking(db, providerId, id);
-  if (!booking) return { ok: false, reason: "not_found" };
-  return { ok: true, booking };
-}
-
-export async function rejectProviderBooking(
-  db: D1Database,
-  providerId: string,
-  id: string,
-  accountId: string,
-  now: string,
-  note: string,
-): Promise<{ ok: true; booking: ProviderBookingDetail } | { ok: false; reason: "not_found" | "invalid_task_state" }> {
-  const task = await getProviderBookingTaskForProvider(db, id, providerId);
-  if (!task) return { ok: false, reason: "not_found" };
-  if (task.status !== "pending") return { ok: false, reason: "invalid_task_state" };
-
-  await rejectProviderBookingTask(db, task, accountId, now, note);
-  const booking = await getProviderBooking(db, providerId, id);
-  if (!booking) return { ok: false, reason: "not_found" };
-  return { ok: true, booking };
+  if (!(await closeProviderBookingTask(db, task, answer))) return { ok: false, reason: "invalid_task_state" };
+  return { ok: true, booking: (await getProviderBooking(db, providerId, id))! };
 }
 
 export async function appendProviderBookingEvent(
@@ -192,20 +124,13 @@ export async function appendProviderBookingEvent(
   providerId: string,
   id: string,
   now: string,
-  status: "package_picked" | "in_transit" | "at_sorting_hub" | "ready_for_pickup" | "delivered",
+  status: PhysicalTrackingStatus,
   note?: string,
-): Promise<
-  | { ok: true; booking: ProviderBookingDetail }
-  | { ok: false; reason: "not_found" | "invalid_task_state" | "invalid_status_transition" }
-> {
+): Promise<BookingResult<"invalid_transition">> {
   const task = await getProviderBookingTaskForProvider(db, id, providerId);
   if (!task) return { ok: false, reason: "not_found" };
 
   const result = await appendProviderTrackingEvent(db, task, status, now, note);
-  if (result === "invalid_task_state") return { ok: false, reason: "invalid_task_state" };
-  if (result === "invalid_transition") return { ok: false, reason: "invalid_status_transition" };
-
-  const booking = await getProviderBooking(db, providerId, id);
-  if (!booking) return { ok: false, reason: "not_found" };
-  return { ok: true, booking };
+  if (result === "invalid_task_state" || result === "invalid_transition") return { ok: false, reason: result };
+  return { ok: true, booking: (await getProviderBooking(db, providerId, id))! };
 }

@@ -1,12 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
 import type * as React from "react";
-import { ArrowLeft, ClipboardList, History, PackagePlus, ShieldCheck, Truck } from "lucide-react";
-import type { ReferenceExport } from "@itafika/core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getReferenceExport } from "./api.js";
-import { isStaffRoute, matchRoute, routeTitle } from "./router.js";
-import { coerceReferenceRows } from "./types.js";
-import type { PortalContext, ReferenceLookups, RouteProps, SubmissionResult } from "./types.js";
 import {
   ContributeHome,
   ContributeMode,
@@ -14,54 +9,72 @@ import {
   ContributeRate,
   ContributeZone,
   ContributionSuccess,
+} from "./contribute.js";
+import { isStaffRoute, matchRoute, routeTitle } from "./router.js";
+import type { RouteName } from "./router.js";
+import {
   ModerateChangeLog,
   ModerateQueue,
   ModerateSubmission,
-  ProviderBookings,
-  ProviderDashboard,
-  ProviderRateSubmission,
   ProviderBookingDetail,
+  ProviderBookings,
+  ProviderRateSubmission,
   StaffSignIn,
-} from "./views.js";
+} from "./staff.js";
+import { toReferenceData } from "./types.js";
+import type { PortalContext, ReferenceData, RouteProps } from "./types.js";
+import { Link, Panel, classNames, errorText } from "./ui.js";
 
-function buildLookups(reference: ReferenceExport | null): ReferenceLookups {
-  if (!reference) {
-    return { providers: [], zones: [], modes: [] };
-  }
-  return {
-    providers: coerceReferenceRows<ReferenceLookups["providers"][number]>(reference.tables.providers),
-    zones: coerceReferenceRows<ReferenceLookups["zones"][number]>(reference.tables.zones),
-    modes: coerceReferenceRows<ReferenceLookups["modes"][number]>(reference.tables.modes),
-  };
-}
+const PAGES: Record<RouteName, React.ComponentType<RouteProps>> = {
+  "contribute-home": ContributeHome,
+  "contribute-rate": ContributeRate,
+  "contribute-zone": ContributeZone,
+  "contribute-provider": ContributeProvider,
+  "contribute-mode": ContributeMode,
+  "contribute-success": ContributionSuccess,
+  "staff-signin": StaffSignIn,
+  "moderate-queue": ModerateQueue,
+  "moderate-submission": ModerateSubmission,
+  "moderate-change-log": ModerateChangeLog,
+  "provider-rate-submission": ProviderRateSubmission,
+  "provider-bookings": ProviderBookings,
+  "provider-booking-detail": ProviderBookingDetail,
+  "not-found": NotFound,
+};
 
-function NavButton({
-  active,
-  icon,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
+const PUBLIC_NAV: Array<{ to: string; label: string; routes: RouteName[] }> = [
+  { to: "/contribute/rate", label: "Add a price", routes: ["contribute-rate"] },
+];
+const MODERATOR_NAV: typeof PUBLIC_NAV = [
+  { to: "/staff/moderate", label: "Review queue", routes: ["moderate-queue", "moderate-submission"] },
+  { to: "/staff/moderate/change-log", label: "Change history", routes: ["moderate-change-log"] },
+];
+const PROVIDER_NAV: typeof PUBLIC_NAV = [
+  { to: "/staff/provider", label: "Bookings", routes: ["provider-bookings", "provider-booking-detail"] },
+  { to: "/staff/provider/submissions/rate", label: "Prices", routes: ["provider-rate-submission"] },
+];
+
+function NotFound({ context }: RouteProps) {
   return (
-    <button className={active ? "nav-button active" : "nav-button"} type="button" onClick={onClick}>
-      <span className="nav-icon">{icon}</span>
-      <span>{label}</span>
-    </button>
+    <Panel>
+      <p>There is nothing at this address.</p>
+      <p>
+        <Link to="/contribute" navigate={context.navigate}>
+          Go to the home page
+        </Link>
+      </p>
+    </Panel>
   );
 }
 
 export default function App() {
   const [path, setPath] = useState(window.location.pathname);
-  const [reference, setReference] = useState<ReferenceExport | null>(null);
+  const [reference, setReference] = useState<ReferenceData | null>(null);
   const [referenceError, setReferenceError] = useState<string | null>(null);
   const [contributorName, setContributorName] = useState("");
   const [moderatorToken, setModeratorToken] = useState("");
   const [providerToken, setProviderToken] = useState("");
-  const [submissionResult, setSubmissionResult] = useState<SubmissionResult | null>(null);
+  const [sentItems, setSentItems] = useState<string[]>([]);
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname);
@@ -69,137 +82,117 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const data = await getReferenceExport();
-        if (!cancelled) setReference(data);
-      } catch (error) {
-        if (!cancelled) setReferenceError(error instanceof Error ? error.message : "Failed to load delivery data");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const refreshReference = useCallback(async () => {
+    setReferenceError(null);
+    try {
+      setReference(toReferenceData(await getReferenceExport()));
+    } catch (error) {
+      setReferenceError(errorText(error));
+    }
   }, []);
 
-  const lookups = useMemo(() => buildLookups(reference), [reference]);
-  const context = useMemo<PortalContext>(
-    () => ({
-      reference,
-      lookups,
-      contributorName,
-      moderatorToken,
-      providerToken,
-      submissionResult,
-      setContributorName,
-      setModeratorToken,
-      setProviderToken,
-      setSubmissionResult,
-      navigate: (next: string) => {
-        window.history.pushState({}, "", next);
-        setPath(next);
-        window.scrollTo(0, 0);
-      },
-    }),
-    [contributorName, lookups, moderatorToken, providerToken, reference, submissionResult],
-  );
+  useEffect(() => {
+    void refreshReference();
+  }, [refreshReference]);
 
   const match = useMemo(() => matchRoute(path), [path]);
-  const routeProps: RouteProps = { context, params: match.params };
-  const staff = isStaffRoute(match.name);
+  const title = routeTitle(match.name);
 
-  const content = (() => {
-    switch (match.name) {
-      case "contribute-home":
-        return <ContributeHome {...routeProps} />;
-      case "contribute-rate":
-        return <ContributeRate {...routeProps} />;
-      case "contribute-zone":
-        return <ContributeZone {...routeProps} />;
-      case "contribute-provider":
-        return <ContributeProvider {...routeProps} />;
-      case "contribute-mode":
-        return <ContributeMode {...routeProps} />;
-      case "contribute-success":
-        return <ContributionSuccess {...routeProps} />;
-      case "staff-signin":
-        return <StaffSignIn {...routeProps} />;
-      case "moderate-queue":
-        return <ModerateQueue {...routeProps} />;
-      case "moderate-submission":
-        return <ModerateSubmission {...routeProps} />;
-      case "moderate-change-log":
-        return <ModerateChangeLog {...routeProps} />;
-      case "provider-dashboard":
-        return <ProviderDashboard {...routeProps} />;
-      case "provider-rate-submission":
-        return <ProviderRateSubmission {...routeProps} />;
-      case "provider-bookings":
-        return <ProviderBookings {...routeProps} />;
-      case "provider-booking-detail":
-        return <ProviderBookingDetail {...routeProps} />;
-      default:
-        return <ContributeHome {...routeProps} />;
-    }
-  })();
+  useEffect(() => {
+    document.title = `${title} | Itafika`;
+  }, [title]);
+
+  // Move focus to the new page's heading, so keyboard and screen-reader users start there.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownPath = useRef(path);
+  useEffect(() => {
+    if (shownPath.current === path) return;
+    shownPath.current = path;
+    heading.current?.focus();
+  }, [path]);
+
+  const navigate = useCallback((next: string) => {
+    if (next !== window.location.pathname) window.history.pushState({}, "", next);
+    setPath(next);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const context: PortalContext = {
+    reference,
+    referenceError,
+    refreshReference,
+    contributorName,
+    setContributorName,
+    moderatorToken,
+    setModeratorToken,
+    providerToken,
+    setProviderToken,
+    sentItems,
+    setSentItems,
+    navigate,
+  };
+
+  const staff = isStaffRoute(match.name);
+  const nav = staff ? [...(moderatorToken ? MODERATOR_NAV : []), ...(providerToken ? PROVIDER_NAV : [])] : PUBLIC_NAV;
+  const Page = PAGES[match.name];
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-lockup">
-            <strong>Itafika</strong>
-            <span>{staff ? "Staff" : "Delivery data"}</span>
-          </div>
-        </div>
-
-        {staff ? (
-          <nav className="nav-stack">
-            <NavButton active={path.startsWith("/staff/moderate")} icon={<ShieldCheck size={16} />} label="Review queue" onClick={() => context.navigate("/staff/moderate")} />
-            <NavButton active={path.startsWith("/staff/moderate/change-log")} icon={<History size={16} />} label="Change history" onClick={() => context.navigate("/staff/moderate/change-log")} />
-            <NavButton active={path.startsWith("/staff/provider")} icon={<Truck size={16} />} label="Provider" onClick={() => context.navigate("/staff/provider")} />
+    <>
+      <header className="site-header">
+        <div className="wrap">
+          <a href="/" className="name">
+            Itafika
+          </a>
+          <nav aria-label="Main">
+            {nav.map(({ to, label, routes }) => (
+              <Link key={to} to={to} navigate={navigate} current={routes.includes(match.name)}>
+                {label}
+              </Link>
+            ))}
+            {!staff ? (
+              <Link to="/staff" navigate={navigate}>
+                Staff sign-in
+              </Link>
+            ) : null}
+            {staff && (moderatorToken || providerToken) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setModeratorToken("");
+                  setProviderToken("");
+                  navigate("/staff");
+                }}
+              >
+                Sign out
+              </button>
+            ) : null}
           </nav>
-        ) : (
-          <nav className="nav-stack">
-            <NavButton active={path === "/contribute" || path === "/"} icon={<ClipboardList size={16} />} label="Home" onClick={() => context.navigate("/contribute")} />
-            <NavButton active={path.startsWith("/contribute/rate")} icon={<PackagePlus size={16} />} label="Add a price" onClick={() => context.navigate("/contribute/rate")} />
-          </nav>
-        )}
-
-        <div className="sidebar-footer">
-          {referenceError ? <div className="banner banner-danger">{referenceError}</div> : null}
-          {staff ? (
-            <button className="link-text" type="button" onClick={() => context.navigate("/contribute")}>
-              <ArrowLeft size={14} /> Back to public site
-            </button>
-          ) : (
-            <button className="link-text staff-link" type="button" onClick={() => context.navigate("/staff")}>
-              Staff sign-in
-            </button>
-          )}
         </div>
-      </aside>
-
-      <main className="workspace">
-        <header className="topbar">
-          <div>
-            <div className="topbar-kicker">{staff ? "Staff tools" : "Community contributions"}</div>
-            <h1>{routeTitle(match.name)}</h1>
-          </div>
-          {!staff ? (
-            <div className="topbar-meta">
-              <div>
-                <span className="metric-label">You are</span>
-                <strong>{contributorName || "a guest"}</strong>
-              </div>
-            </div>
-          ) : null}
-        </header>
-
-        <div className="workspace-body">{content}</div>
+      </header>
+      <main className={classNames(staff ? "staff" : "public", match.name === "contribute-home" && "home")}>
+        <div className="wrap">
+          <h1 ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+          <Page key={match.name} context={context} params={match.params} />
+        </div>
       </main>
-    </div>
+      {staff ? null : (
+        <footer>
+          <div className="wrap">
+            <div>
+              <strong>
+                <span lang="sw">Itafika</span> Tuu.
+              </strong>
+              <p>Free and open source under the MIT licence.</p>
+            </div>
+            <nav aria-label="Project">
+              <a href="https://github.com/Thelastpoet/itafika/blob/main/docs/status.md">What works today</a>
+              <a href="https://github.com/Thelastpoet/itafika/blob/main/LICENSE">Licence</a>
+            </nav>
+          </div>
+        </footer>
+      )}
+    </>
   );
 }

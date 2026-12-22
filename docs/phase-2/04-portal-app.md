@@ -14,20 +14,11 @@ apps/portal/
     main.tsx
     App.tsx
     api.ts
-    routes/
-      ContributeHome.tsx
-      ContributeRate.tsx
-      ContributeZone.tsx
-      ContributeProvider.tsx
-      ContributeMode.tsx
-      ContributionSuccess.tsx
-      ModerateQueue.tsx
-      ModerateSubmission.tsx
-      ModerateChangeLog.tsx
-      ProviderDashboard.tsx
-      ProviderRateSubmission.tsx
-      ProviderBookings.tsx
-      ProviderBookingDetail.tsx
+    router.ts
+    contribute.tsx        contributor pages
+    staff.tsx             reviewer and courier pages
+    ui.tsx                shared form and table parts
+    submissions.ts        builds what each form sends
 ```
 
 ## Package Setup
@@ -95,9 +86,9 @@ Controls:
 
 ## Moderator Routes
 
-- [x] `/moderate`
-- [x] `/moderate/submissions/:id`
-- [x] `/moderate/change-log`
+- [x] `/staff/moderate`
+- [x] `/staff/moderate/submissions/:id`
+- [x] `/staff/moderate/change-log`
 
 Rules:
 
@@ -109,10 +100,10 @@ Rules:
 
 ## Provider Routes
 
-- [x] `/provider`
-- [x] `/provider/submissions/rate`
-- [x] `/provider/bookings`
-- [x] `/provider/bookings/:id`
+- [x] `/staff/provider`
+- [x] `/staff/provider/submissions/rate`
+- [x] `/staff/provider/bookings`
+- [x] `/staff/provider/bookings/:id`
 
 Rules:
 
