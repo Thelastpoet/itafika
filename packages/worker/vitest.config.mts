@@ -14,6 +14,7 @@ export default defineConfig({
 					TEST_MIGRATIONS: await readD1Migrations(fileURLToPath(new URL("migrations", import.meta.url))),
 					ACCESS_TEAM_DOMAIN: "https://team.example.com",
 					ACCESS_AUD: "review-app",
+					PUBLIC_SITE_URL: "https://site.example.com",
 				},
 			},
 		})),

@@ -139,6 +139,7 @@ export default function App() {
               <p>Free and open source under the MIT licence.</p>
             </div>
             <nav aria-label="Project">
+              <a href="https://github.com/Thelastpoet/itafika">GitHub</a>
               <a href="https://github.com/Thelastpoet/itafika/blob/main/docs/status.md">What works today</a>
               <a href="https://github.com/Thelastpoet/itafika/blob/main/LICENSE">Licence</a>
             </nav>

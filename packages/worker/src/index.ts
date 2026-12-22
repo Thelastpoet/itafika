@@ -477,6 +477,19 @@ async function handleProviderBooking(request: Request, env: Env, id: string, act
   });
 }
 
+/**
+ * People use the public website, which forwards its contribution pages to this Worker. Someone
+ * who opens those pages at the Worker's own address is sent there. Local development uses http,
+ * and stays where it is.
+ */
+function publicSiteRedirect(url: URL, env: Env): Response | null {
+  if (!env.PUBLIC_SITE_URL || url.protocol !== "https:") return null;
+  const site = new URL(env.PUBLIC_SITE_URL);
+  // Preview builds of the website are subdomains of it.
+  if (url.hostname === site.hostname || url.hostname.endsWith(`.${site.hostname}`)) return null;
+  return Response.redirect(`${site.origin}${url.pathname}${url.search}`, 302);
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
@@ -484,7 +497,7 @@ export default {
 
     try {
       if (isUnder("/review")) return await handleReview(request, env, url);
-      if (!isUnder("/v1")) return await env.ASSETS.fetch(request);
+      if (!isUnder("/v1")) return publicSiteRedirect(url, env) ?? (await env.ASSETS.fetch(request));
       return await handleApi(request, env, url);
     } catch (error) {
       if (error instanceof InvalidRequest) return fail("invalid_request", error.message, 400);

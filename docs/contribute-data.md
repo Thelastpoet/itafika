@@ -12,7 +12,7 @@ a price that needs to be added or fixed, you can contribute.
 
 ## Use the portal
 
-Open the same-origin portal at `/contribute` to submit rates, zones, providers, and
+Open <https://itafika-tuu.pages.dev/contribute/> to submit rates, zones, providers, and
 modes without touching GitHub. The person running Itafika reviews them on a private page.
 
 The live reference export is available at `/v1/export`, and the latest cron snapshot is
