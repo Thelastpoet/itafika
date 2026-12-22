@@ -2,52 +2,54 @@
 
 *Last updated 22 December 2026*
 
-The API is live, and a shop can get prices, book and track with it. One thing holds it back:
-most transporters never see the booking.
+Itafika is an open-source API that gives a shop every way to send a parcel in one call. The
+customer picks one, and the shop books it. The code works, and it is live at
+`https://itafika-tuu.pages.dev`. Use it with our data, or run it with your own.
 
-## Working now
+## What the code does
 
-- **Places.** Search about 575 pickup points in 378 towns.
-- **Prices.** Real prices on about 1,930 routes from Posta, Easy Coach, ENA Coach, ParcelGrid,
-  G4S and Mash Poa. You can send from any place in 98 towns, and each quote says which office takes
-  the parcel.
-- **One call for a whole town.** Send the customer's town and get every transporter that serves it,
-  with every place where the customer can collect.
-- **Riders who come to the shop.** Their prices count only from the exact place, not the whole town.
-- **What a transporter refuses.** Send what is in the parcel, and transporters known to refuse it
-  are left out. The list has no refusals yet.
-- **Your own data.** The code runs with your own places, transporters and prices, using your own IDs.
-- **Heavier parcels.** Prices go up to 50 kg for Posta and most G4S routes, 20 kg for Mash Poa, 19 kg
-  for ENA Coach and 15 kg for ParcelGrid. Easy Coach lists no limit.
-- **Booking and tracking.** Book a quote, get a tracking ID, and record each step. Only
-  the shop or the transporter can change a delivery.
-- **Suggestions.** Anyone can add or correct a price, place, transporter or type of transport on
-  the [website](https://itafika-tuu.pages.dev/contribute/), without an account.
-- **Review.** Suggestions wait on a private page until a reviewer approves them.
-- **Provider API.** A transporter with its own system can answer bookings and update tracking.
+- **Every option for a town.** Send the customer's town and the parcel's weight. You get every
+  transporter with a price, cheapest first, and every place where the customer can collect.
+- **Any type of transport.** Boda, matatu, bus, courier, or one you add yourself without changing
+  the code.
+- **Office collection and door delivery.** The customer collects the parcel, or it goes to their
+  exact place.
+- **Drop-off and pickup.** You take the parcel to the transporter, or they come to your shop.
+- **A price for each weight.** A route can have different prices for light and heavy parcels.
+- **Refused parcels.** Say what is in the parcel, and transporters that refuse it are left out.
+- **Booking and tracking.** Book an option, get a tracking ID, and record each step. Only the shop
+  or the transporter can change a delivery.
+- **Transporters' own systems.** A transporter can answer bookings through the
+  [provider API](provider-api.md), or a developer can connect its system with an
+  [adapter](../spec/adapter-contract.md).
+- **Your own data.** Load your own places, transporters and prices, with your own IDs. The
+  [data format](../spec/data/SCHEMA.md) is five lists.
+- **Suggestions and review.** Anyone can send a price or a place without an account. Nothing
+  changes until a reviewer approves it.
 
-## Not good enough yet
+## What the code can't do yet
 
-- **Many smaller towns can receive but not send.** About 280 have no price for sending. Another 56
-  can send only to Nairobi, Mombasa and Kisumu.
-- **There is no door delivery.** Every price so far is for collecting at an office.
-- **Most transporters have no price.** About 345 are listed, and six have prices. There are no
-  matatu or boda prices yet.
-- **Bookings don't reach most transporters.** Unless a transporter uses the provider API, the shop
-  has to contact it and record the answer.
-- **Reliability scores are opinions.** Nothing measures them yet
-  ([ADR 0021](decisions/0021-reliability-score-is-asserted-not-measured.md)).
+- **Two prices for the same trip.** A transporter can't have both a collection price and a door
+  delivery price between the same two places at the same weight.
+- **Tracking from a transporter's own system.** An adapter can get prices and send bookings, but
+  Itafika doesn't ask it where a parcel is.
+- **Removing a price.** The review page can add or correct a price, but not remove one.
 
-## Next
+These three are next. Other countries, and an app for riders, aren't planned.
 
-1. **More prices.** More places to send to from smaller towns, and matatu parcel desks.
-2. **Booking links.** A private link for each booking, so a transporter can accept it on a phone
-   without an account ([ADR 0028](decisions/0028-no-public-accounts.md)).
+## The data we provide
 
-## Later
+This is a starting set, so that a shop can try Itafika without collecting prices first. It is
+separate from the code, and it grows as people
+[add prices](https://itafika-tuu.pages.dev/contribute/).
 
-- A direct connection to a courier that has its own system. The code is ready for one, but none is
-  connected
-- Reliability measured from real deliveries
+| What | How much |
+|------|----------|
+| Places | About 575, in 378 towns |
+| Transporters | About 345 listed, six with prices: Posta, Easy Coach, ENA Coach, ParcelGrid, G4S and Mash East Africa |
+| Routes with a price | About 1,930 |
+| Towns you can send from | 98. From 56 of them, only to Nairobi, Mombasa and Kisumu |
+| Heaviest parcel | 50 kg with Posta and on most G4S routes, 20 kg with Mash East Africa, 19 kg with ENA Coach, 15 kg with ParcelGrid. Easy Coach lists no limit |
 
-Other countries, and an app for riders, aren't planned.
+Every price has a source. So far, they are all for parcels that the customer collects from an
+office. There are no boda or matatu prices yet, and no list of what each transporter refuses.
