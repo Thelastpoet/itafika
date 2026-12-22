@@ -1,4 +1,4 @@
-import type { ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
+import type { ListedNames, ListedPrice, ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
 
 /** The most rows the API returns in one list. */
 export const LIST_LIMIT = 500;
@@ -9,7 +9,7 @@ const FRIENDLY_ERRORS: Record<string, string> = {
   row_exists: "This is already in the data, so it can't be added again.",
   row_missing: "The thing you're trying to update isn't in the data yet. Add it first.",
   id_taken: "Another place already uses this code. Reload the page and send it again.",
-  rate_limited: "You're sending too quickly. Wait a minute, then try again.",
+  rate_limited: "That was too many requests. Wait a minute, then try again.",
   already_reviewed: "Someone has already reviewed this.",
   unauthorized: SIGNED_OUT,
   not_found: "We couldn't find what you were looking for.",
@@ -49,8 +49,14 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   return readJson<T>(response);
 }
 
-export function getReferenceExport(): Promise<ReferenceExport> {
-  return fetchJson<ReferenceExport>("/v1/export");
+export function getNames(): Promise<ListedNames> {
+  return fetchJson<ListedNames>("/v1/names");
+}
+
+/** The price already listed for a transporter on a route, or null. */
+export async function getListedPrice(providerId: string, originZoneId: string, destinationZoneId: string): Promise<ListedPrice | null> {
+  const query = new URLSearchParams({ provider_id: providerId, origin_zone_id: originZoneId, destination_zone_id: destinationZoneId });
+  return (await fetchJson<{ price: ListedPrice | null }>(`/v1/listed-price?${query}`)).price;
 }
 
 export function createSubmission(input: SubmissionCreateRequest): Promise<Submission> {
@@ -70,6 +76,10 @@ const review = (path: string, body?: object) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
+
+export function getReviewData(): Promise<ReferenceExport> {
+  return fetchJson<ReferenceExport>("/review/data", { redirect: "manual" });
+}
 
 export function listSubmissions(status: SubmissionStatus): Promise<{ submissions: Submission[] }> {
   return fetchJson<{ submissions: Submission[] }>(`/review/submissions?status=${status}&limit=${LIST_LIMIT}`, { redirect: "manual" });

@@ -1,6 +1,6 @@
 # ADR 0023: Data lives in D1; git holds code, not data
 
-**Status:** Accepted
+**Status:** Accepted, partially superseded by [ADR 0030](0030-code-is-open-data-is-not.md) (the public export)
 **Date:** 2026-06-15
 
 **Supersedes:** [ADR 0003](0003-datastore.md) (the "CSV is source of truth, D1 is

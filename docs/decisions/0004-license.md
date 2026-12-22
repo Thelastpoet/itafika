@@ -1,6 +1,6 @@
 # ADR 0004: Use the MIT License
 
-**Status:** Accepted
+**Status:** Accepted. It covers the code; the data has its own terms ([ADR 0030](0030-code-is-open-data-is-not.md)).
 **Date:** 2026-06-08
 
 ## Context

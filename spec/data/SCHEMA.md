@@ -1,13 +1,7 @@
-# Open Dataset: Schema & Rules
+# Data schema and rules
 
-These files define the seed and public snapshot schema for Itafika reference data:
-zones, providers, modes, routes, rates, and freshness. They describe the data used by
-the delivery orchestration API/control plane to quote options and hand off delivery
-state.
-
-ADR 0023 makes D1 the operational source of truth for reference data. The CSV format
-remains the portable seed/export shape so the dataset stays inspectable, forkable, and
-auditable.
+These files define the format of Itafika's reference data. The files here are a small sample;
+the full lists live in the database and are not published (ADR 0030).
 
 The data is organized into five files: **zones**, **providers**, **modes**, **rates**, and **freshness**.
 
@@ -60,7 +54,7 @@ The default modes are `boda_rider`, `matatu_sacco`, `bus`, `national_courier`, `
 
 ## `rates.csv`: the price list
 
-One row for every route a provider serves. This is the most important part of the dataset.
+One row for every route a provider serves. This is the most important part.
 
 | Column | Type | Notes |
 |--------|------|-------|

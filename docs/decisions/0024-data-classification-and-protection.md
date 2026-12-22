@@ -1,6 +1,7 @@
 # ADR 0024: Data classification & protection for reference export
 
 **Status:** Accepted, partially superseded by [ADR 0025](0025-delivery-orchestration-boundary.md)
+and [ADR 0030](0030-code-is-open-data-is-not.md) (reference data is no longer exportable)
 **Date:** 2026-06-15
 
 ## Context

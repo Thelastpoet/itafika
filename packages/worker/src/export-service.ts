@@ -1,6 +1,6 @@
 import type { ReferenceExport } from "@itafika/core";
 
-// The only tables that may ever be published (ADR 0024).
+// The full lists, for the review page and the private daily backup (ADR 0030).
 const REFERENCE_TABLES = ["zones", "modes", "providers", "rates", "freshness"] as const;
 
 type Rows = Record<string, unknown>[];
@@ -40,9 +40,4 @@ export async function writeReferenceExportSnapshot(
   const body = JSON.stringify(exportData);
   const options = { httpMetadata: { contentType: "application/json; charset=utf-8" } };
   await Promise.all([bucket.put(REFERENCE_EXPORT_LATEST_KEY, body, options), bucket.put(archiveKey, body, options)]);
-}
-
-export async function readReferenceExportSnapshot(bucket: R2Bucket): Promise<ReferenceExport | null> {
-  const object = await bucket.get(REFERENCE_EXPORT_LATEST_KEY);
-  return object ? (JSON.parse(await object.text()) as ReferenceExport) : null;
 }

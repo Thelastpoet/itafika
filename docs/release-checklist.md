@@ -16,7 +16,7 @@ Our goal is to make sure the repository always tells the truth about what it can
 
 ## 3. Check the Data
 - [ ] Run `pnpm data:validate`. Did it pass?
-- [ ] If you changed seed/snapshot files in `spec/data/`, did you include where the data came from (source)?
+- [ ] Is `spec/data/` still only a sample, with no full lists added?
 - [ ] Did you update the "freshness" date for any towns you changed?
 
 ## 4. Check the Code
@@ -33,7 +33,7 @@ Our goal is to make sure the repository always tells the truth about what it can
 Complete these before inviting providers to the public portal.
 - [ ] Is the ODPC (data protection office) registration status recorded?
 - [ ] Do bookings still store shop references only (ADR 0025)?
-- [ ] Do the tests for daily cleanup, provider access and the public export pass?
+- [ ] Do the tests for daily cleanup, provider access and the private lists pass?
 - [ ] Has a maintainer recorded their approval to launch?
 
 ## 7. Check for Contributors

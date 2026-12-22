@@ -22,10 +22,3 @@ export function visibleOptions(options: readonly Option[], value: string, query:
   const shown = options.filter((option) => option.always || option.value === value || first.includes(option));
   return { searchable, matches, shown, hidden: matches.filter((option) => !shown.includes(option)).length };
 }
-
-/** Puts the values used most often first, so a long list opens with the likely ones. */
-export function mostUsedFirst<T>(items: readonly T[], key: (item: T) => string, used: readonly string[]): T[] {
-  const counts = new Map<string, number>();
-  for (const value of used) counts.set(value, (counts.get(value) ?? 0) + 1);
-  return [...items].sort((a, b) => (counts.get(key(b)) ?? 0) - (counts.get(key(a)) ?? 0));
-}

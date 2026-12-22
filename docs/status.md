@@ -37,7 +37,6 @@ The API supports these actions:
 - Add manual updates to a delivery.
 - Take suggested data changes, and let moderators approve or reject them.
 - Let invited providers suggest their own prices, answer bookings, and update tracking.
-- Export the reference data for anyone to use.
 
 Current behavior is simple:
 
@@ -52,7 +51,7 @@ Current behavior is simple:
 
 Some parts of the project are just starting out:
 
-- **Price freshness:** Prices come from the community-maintained dataset. Keeping them fresh is community work: checking prices, updating them, and recording a source for every one.
+- **Price freshness:** Prices come from public price lists and from people who use these services. Keeping them fresh is community work: checking prices, updating them, and recording a source for every one.
 - **Tracking updates:** Tracking works through booking events, manual updates, and updates from providers through the API. Anyone with a tracking ID can add a manual update, because that route has no sign-in yet (ADR 0012).
 - **Data coverage:** Prices so far come from the lists that Posta, Easy Coach and ParcelGrid publish, and cover only their lightest weight band. Most licensed transporters are listed without a price.
 
