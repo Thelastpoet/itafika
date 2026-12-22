@@ -46,7 +46,7 @@ Rates:
 Zones:
 
 - [x] `id`, `name`, `type`, `town`, `county` are required.
-- [x] `id` matches `^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2}$`.
+- [x] New `id` matches `^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2,6}$`. Updates may name any existing id, such as `ZONE_ELD_MAIN`.
 - [x] `type` is `cbd_hub`, `stage`, or `residential_area`.
 - [x] `lat` and `lng` are both present or both `null`.
 - [x] If present, `lat` is between `-5` and `5`.

@@ -31,5 +31,13 @@ describe("tracking lifecycle helpers", () => {
     expect(canAdvanceTrackingStatus("booking_confirmed", "in_transit")).toBe(true);
     expect(canAdvanceTrackingStatus("package_picked", "booking_confirmed")).toBe(false);
     expect(canAdvanceTrackingStatus("delivered", "ready_for_pickup")).toBe(false);
+    expect(canAdvanceTrackingStatus("in_transit", "in_transit")).toBe(false);
+  });
+
+  it("lets a parcel skip steps it does not have, but not be cancelled after pickup", () => {
+    expect(canAdvanceTrackingStatus("package_picked", "ready_for_pickup")).toBe(true);
+    expect(canAdvanceTrackingStatus("package_picked", "delivery_cancelled")).toBe(false);
+    expect(canAdvanceTrackingStatus("booking_requested", "package_picked")).toBe(false);
+    expect(canAdvanceTrackingStatus("delivery_cancelled", "booking_confirmed")).toBe(false);
   });
 });

@@ -2,14 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildZoneId,
-  nextZoneSequence,
+  newZoneNumber,
   slugId,
-  validateModeForm,
   validateNewProvider,
   validateNewZone,
-  validateProviderForm,
   validateRateForm,
-  validateZoneForm,
 } from "./validation.js";
 
 describe("validateRateForm", () => {
@@ -26,73 +23,15 @@ describe("validateRateForm", () => {
         collection_type: "",
         source: "",
       }),
-    ).toMatchObject({
-      provider_id: "Choose a provider.",
-      origin_zone_id: "Choose an origin zone.",
-      destination_zone_id: "Choose a destination zone.",
-      base_cost_kes: "Base cost must be a whole number at 0 or above.",
-      cost_per_kg_kes: "Per-kg cost must be a whole number at 0 or above.",
-      est_time: "Enter an estimate.",
-      collection_type: "Choose a collection type.",
-      source: "Enter the source for this submission.",
-    });
-  });
-});
-
-describe("validateZoneForm", () => {
-  it("reports required fields", () => {
-    expect(
-      validateZoneForm({
-        id: "bad",
-        name: "",
-        type: "",
-        town: "",
-        county: "",
-        lat: "",
-        lng: "",
-      }),
-    ).toMatchObject({
-      id: "Use the ZONE_XXX_CBD_01 pattern.",
-      name: "Enter a zone name.",
-      type: "Choose a zone type.",
-      town: "Enter the town.",
-      county: "Enter the county.",
-    });
-  });
-});
-
-describe("validateProviderForm", () => {
-  it("reports required fields", () => {
-    expect(
-      validateProviderForm({
-        id: "",
-        name: "",
-        type: "",
-        reliability_score: "",
-        source: "",
-      }),
-    ).toMatchObject({
-      id: "Use lowercase letters, numbers, or underscores.",
-      name: "Enter a provider name.",
-      type: "Choose a transport mode.",
-      source: "Enter the source for this submission.",
-    });
-  });
-});
-
-describe("validateModeForm", () => {
-  it("reports required fields", () => {
-    expect(
-      validateModeForm({
-        id: "",
-        label: "",
-        description: "",
-        source: "",
-      }),
-    ).toMatchObject({
-      id: "Use lowercase letters, numbers, or underscores.",
-      label: "Enter a mode label.",
-      source: "Enter the source for this submission.",
+    ).toEqual({
+      provider_id: "Choose who carries the parcel.",
+      origin_zone_id: "Choose where the parcel starts.",
+      destination_zone_id: "Choose where the parcel goes.",
+      base_cost_kes: "Enter a whole number, 0 or more.",
+      cost_per_kg_kes: "Enter a whole number, 0 or more.",
+      est_time: "Say how long it takes.",
+      collection_type: "Choose how the customer gets the parcel.",
+      source: "Tell us how you know this.",
     });
   });
 });
@@ -127,23 +66,24 @@ describe("slugId", () => {
   });
 });
 
-describe("buildZoneId / nextZoneSequence", () => {
+describe("buildZoneId / newZoneNumber", () => {
   it("builds a pattern-valid zone id with the right type segment", () => {
-    expect(buildZoneId("Nyeri", "stage", [])).toBe("ZONE_NYERI_STG_01");
-    expect(buildZoneId("Nairobi", "cbd_hub", [])).toBe("ZONE_NAIROBI_CBD_01");
-    expect(buildZoneId("Thika", "residential_area", [])).toBe("ZONE_THIKA_RES_01");
+    expect(buildZoneId("Nyeri", "stage", "481920")).toBe("ZONE_NYERI_STG_481920");
+    expect(buildZoneId("Nairobi", "cbd_hub", "481920")).toBe("ZONE_NAIROBI_CBD_481920");
+    expect(buildZoneId("Thika", "residential_area", "481920")).toBe("ZONE_THIKA_RES_481920");
   });
 
-  it("increments the sequence past existing ids", () => {
-    expect(nextZoneSequence(["ZONE_NYERI_STG_01", "ZONE_NYERI_STG_02"], "NYERI", "STG")).toBe("03");
-    expect(buildZoneId("Nyeri", "stage", ["ZONE_NYERI_STG_01"])).toBe("ZONE_NYERI_STG_02");
+  it("gives two people adding a place in the same town different numbers", () => {
+    const numbers = Array.from({ length: 20 }, newZoneNumber);
+    expect(numbers.every((number) => /^[1-9][0-9]{5}$/.test(number))).toBe(true);
+    expect(new Set(numbers).size).toBeGreaterThan(18);
   });
 });
 
 describe("validateNewProvider / validateNewZone", () => {
   it("requires name and mode for a provider", () => {
     expect(validateNewProvider({ name: "", type: "" })).toMatchObject({
-      name: "Enter the provider name.",
+      name: "Enter their name.",
       type: "Choose how they move parcels.",
     });
   });
@@ -152,7 +92,7 @@ describe("validateNewProvider / validateNewZone", () => {
     expect(validateNewZone({ name: "", type: "stage", town: "", county: "", lat: "", lng: "" })).toMatchObject({
       name: "Enter the place name.",
       town: "Enter the town.",
-      county: "Enter the county.",
+      county: "Choose the county.",
     });
   });
 });

@@ -20,11 +20,13 @@ const sql = (v) => {
 };
 
 const insert = (table, cols, rows) => {
-  if (rows.length === 0) return "";
-  const values = rows
-    .map((r) => `  (${cols.map((c) => sql(r[c])).join(", ")})`)
-    .join(",\n");
-  return `INSERT INTO ${table} (${cols.join(", ")}) VALUES\n${values};\n`;
+  const values = rows.map((r) => `  (${cols.map((c) => sql(r[c])).join(", ")})`);
+  // D1 refuses a statement over 100 KB, so a long table is loaded in parts.
+  const parts = [];
+  for (let i = 0; i < values.length; i += 100) {
+    parts.push(`INSERT INTO ${table} (${cols.join(", ")}) VALUES\n${values.slice(i, i + 100).join(",\n")};\n`);
+  }
+  return parts.join("");
 };
 
 const statements = [

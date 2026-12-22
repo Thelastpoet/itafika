@@ -1,62 +1,33 @@
-import type { Delivery, Provider } from "@itafika/core";
+import type { Delivery, DeliveryRequest, Provider } from "@itafika/core";
 import { StaticRateAdapter } from "@itafika/adapters";
 
-import {
-  appendDeliveryTransition,
-  createProviderBookingTask,
-  getBookableQuote,
-  hasActiveProviderAccount,
-  recordDeliveryBooking,
-  pruneExpiredQuotes,
-  setDeliveryProviderRef,
-  type DeliveryBookingRequest,
-} from "./db.js";
-import { addHours, createProviderBookingTaskId, createTrackingId } from "./policy.js";
+import { getBookableQuote, hasActiveProviderAccount, recordDeliveryBooking, type QuoteRow } from "./db.js";
+import { addHours, createProviderBookingTaskId, createTrackingId, PROVIDER_TASK_TTL_HOURS } from "./policy.js";
 
-export async function bookDelivery(db: D1Database, request: DeliveryBookingRequest): Promise<Delivery | null> {
-  const now = new Date().toISOString();
-  await pruneExpiredQuotes(db, now);
-  const quoteRow = await getBookableQuote(db, request.quote_id, now);
-  if (!quoteRow || quoteRow.provider_id === null) return null;
-
-  const delivery = await recordDeliveryBooking(db, {
-    trackingId: createTrackingId(),
-    quoteRow,
-    request,
-    now,
-  });
-  if (!delivery) return null;
-
-  if (await hasActiveProviderAccount(db, quoteRow.provider_id)) {
-    await createProviderBookingTask(db, {
-      id: createProviderBookingTaskId(),
-      trackingId: delivery.tracking_id,
-      providerId: quoteRow.provider_id,
-      createdAt: now,
-      expiresAt: addHours(now, 24),
-    });
-    return delivery;
-  }
-
-  const provider: Provider = {
-    id: quoteRow.provider_id,
-    name: quoteRow.provider_name,
-    type: quoteRow.provider_type,
-  };
+/** Books with a provider that has no portal account, and returns that provider's reference. */
+async function bookWithAdapter(quoteRow: QuoteRow, providerId: string, request: DeliveryRequest): Promise<string> {
+  const provider: Provider = { id: providerId, name: quoteRow.provider_name, type: quoteRow.provider_type };
   if (quoteRow.reliability_score !== null) provider.reliability_score = quoteRow.reliability_score;
 
-  const adapter = new StaticRateAdapter({ provider, rates: [] });
-  const booking = await adapter.book({
+  const booking = await new StaticRateAdapter({ provider, rates: [] }).book({
     quote_id: request.quote_id,
     origin_zone_id: quoteRow.origin_zone_id,
     destination_zone_id: quoteRow.destination_zone_id,
     shop_order_ref: request.shop_order_ref,
     shop_handoff_url: request.shop_handoff_url,
   });
+  return booking.provider_ref;
+}
 
-  await setDeliveryProviderRef(db, delivery.tracking_id, booking.provider_ref);
-  await appendDeliveryTransition(db, delivery.tracking_id, "booking_confirmed", now, "adapter");
-  await appendDeliveryTransition(db, delivery.tracking_id, "package_picked", now, "adapter");
+export async function bookDelivery(db: D1Database, request: DeliveryRequest): Promise<Delivery | null> {
+  const now = new Date().toISOString();
+  const quoteRow = await getBookableQuote(db, request.quote_id, now);
+  if (!quoteRow || quoteRow.provider_id === null) return null;
 
-  return delivery;
+  const providerId = quoteRow.provider_id;
+  const handoff = (await hasActiveProviderAccount(db, providerId))
+    ? { task: { id: createProviderBookingTaskId(), providerId, expiresAt: addHours(now, PROVIDER_TASK_TTL_HOURS) } }
+    : { providerRef: await bookWithAdapter(quoteRow, providerId, request) };
+
+  return await recordDeliveryBooking(db, { trackingId: createTrackingId(), quoteRow, request, now, handoff });
 }

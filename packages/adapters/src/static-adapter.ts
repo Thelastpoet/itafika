@@ -59,7 +59,8 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
   async book(_order: BookingOrder): Promise<BookingResult> {
     return {
       provider_ref: `${this.info.id}_${randomUUID().replace(/-/g, "")}`,
-      status: "package_picked",
+      // A price list cannot confirm a booking. Someone has to ask the provider.
+      status: "booking_requested",
     };
   }
 

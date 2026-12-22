@@ -112,7 +112,7 @@ describe("StaticRateAdapter", () => {
       shop_handoff_url: "https://shop.example.com/delivery-handoff/ORDER-12345",
     });
 
-    expect(result.status).toBe("package_picked");
+    expect(result.status).toBe("booking_requested");
     expect(result.provider_ref).toMatch(/^mololine_[a-f0-9]{32}$/);
   });
 

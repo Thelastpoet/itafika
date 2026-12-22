@@ -8,7 +8,8 @@ const dataDir = join(here, "../../../spec/data");
 
 const zoneTypes = new Set(["cbd_hub", "stage", "residential_area"]);
 const collectionTypes = new Set(["office_pickup", "door_delivery"]);
-const zoneIdRe = /^ZONE_[A-Z]{3}_[A-Z]{3,4}(?:_\d{2})?$/;
+// Same format the API requires for new zones, plus the original ZONE_<TOWN>_MAIN ids.
+const zoneIdRe = /^ZONE_[A-Z0-9]+_(?:MAIN|(?:CBD|STG|RES)_\d{2,6})$/;
 const modeIdRe = /^[a-z][a-z0-9_]*$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 

@@ -1,9 +1,11 @@
 export const QUOTE_ID_RE = /^qt_[a-f0-9]{24}$/;
 export const TRACKING_ID_RE = /^trk_[a-f0-9]{32}$/;
-export const PROVIDER_ACCOUNT_ID_RE = /^pa_[a-f0-9]{24}$/;
-export const PROVIDER_BOOKING_TASK_ID_RE = /^pbt_[a-f0-9]{24}$/;
 
 export const QUOTE_TTL_HOURS = 24;
+export const PROVIDER_TASK_TTL_HOURS = 24;
+
+/** Replaces private text past its retention date in columns that cannot be NULL. */
+export const REDACTION_MARKER = "[redacted-retention]";
 
 function opaqueId(prefix: string, hexLength: number): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, hexLength)}`;
@@ -19,10 +21,6 @@ export function createTrackingId(): string {
 
 export function createSubmissionId(): string {
   return opaqueId("sub", 24);
-}
-
-export function createProviderAccountId(): string {
-  return opaqueId("pa", 24);
 }
 
 export function createProviderBookingTaskId(): string {

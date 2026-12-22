@@ -7,7 +7,7 @@ Purpose: align the reference Worker with ADR 0025 so active Phase 2 delivery boo
 - `packages/worker/migrations/0015_delivery_boundary_cleanup.sql`
 - `packages/worker/src/index.ts`
 - `packages/worker/src/db.ts`
-- `packages/worker/tests/delivery-boundary.spec.ts`
+- `packages/worker/tests/regressions.spec.ts`
 - `docs/release-checklist.md`
 - `docs/deploy-worker.md`
 - `docs/status.md`

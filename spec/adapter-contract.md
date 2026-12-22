@@ -24,7 +24,7 @@ This is how we grow: to add a new provider, you write one adapter. The contract 
 Each adapter answers a few basic questions about its provider. These methods match the API in [`openapi.yaml`](openapi.yaml).
 
 ```typescript
-interface DeliveryOrchestrationAdapter {
+interface LogisticsProviderInterface {
   /**
    * Basic info about this provider.
    */
@@ -78,7 +78,7 @@ interface ProviderInfo {
 interface ProviderQuote {
   estimated_cost_kes: number;
   estimated_time: string;     // e.g. "45 mins", "3 hours", "next day"
-  // reliability_score is taken from ProviderInfo unless the adapter overrides it
+  reliability_score?: number; // overrides the value in ProviderInfo
 
   collection_type: CollectionType;       // office_pickup | door_delivery (ADR 0016)
   collection_point?: CollectionPoint;    // where to pick up (for office_pickup)
@@ -127,7 +127,7 @@ Adapters only differ in *how* they get their answers.
 ## Rules for adapters
 
 1. **Return `null` from `quote()` for routes you don't serve.** Don't guess. It's better to show nothing than a wrong price.
-2. **Use the five universal statuses.** Don't invent your own. If your provider doesn't have a match for a status, just skip it.
+2. **Use the universal statuses** (`TrackingStatus` in [`openapi.yaml`](openapi.yaml)). Don't invent your own. A manual adapter that waits for a person returns `booking_requested`. If your provider doesn't have a match for a status, just skip it.
 3. **Prices are in KES (integers).** Times are readable strings. Follow the `Quote` schema exactly.
 4. **Be resilient.** If a live adapter can't reach its provider, it should use static data or return `null`. It must not crash the whole system.
 5. **Only assert a `reliability_score` you can stand behind.** It's optional, so omit it rather than guess. There is no measurement loop yet, so any value is asserted, not computed from real deliveries (ADR 0021).

@@ -26,9 +26,15 @@ Wrangler will give you a `database_id` (a long string of letters and numbers). C
 
 ## Step 2: Set the Database ID
 
-Open [packages/worker/wrangler.jsonc](/home/manu/development/itafika/packages/worker/wrangler.jsonc).
+Open [packages/worker/wrangler.jsonc](../packages/worker/wrangler.jsonc).
 
 Find `database_id` and paste the ID you just copied.
+
+Then create the R2 bucket that holds the daily reference export:
+
+```bash
+pnpm --filter @itafika/worker exec wrangler r2 bucket create itafika-reference-exports
+```
 
 ## Step 3: Run Migrations
 
@@ -39,6 +45,11 @@ pnpm --filter @itafika/worker db:migrate:remote
 ```
 
 ## Step 4: Add Reference Data (Seed)
+
+> **Only seed a new database.** The seed deletes every zone, provider, mode, rate and
+> freshness date and reloads them from `spec/data/`. Changes that moderators approved
+> online are lost, and it fails if a provider account or booking uses a provider that is
+> not in the CSV files.
 
 To fill your database with the current seed reference data for zones, providers, modes,
 routes, rates, and freshness, run:
@@ -64,11 +75,32 @@ Now you are ready to put the Worker online:
 pnpm --filter @itafika/worker run deploy
 ```
 
-Cloudflare deploys the `/v1/*` API routes first, then serves the portal shell through the
-`ASSETS` binding. The worker also writes reference export snapshots to the
+The Worker answers every `/v1/*` path itself and serves the portal through the `ASSETS`
+binding for everything else. The worker also writes reference export snapshots to the
 `reference_exports` R2 bucket and runs the export cron at 02:10 UTC.
 
-## Step 7: Test It
+## Step 7: Give People Access
+
+Moderators sign in with a token. Set `MODERATOR_TOKENS` to a JSON object that maps each
+token to a moderator name, for example `{"<long random token>":"asha"}`. Wrangler asks for
+the value, so it never appears in your shell history:
+
+```bash
+pnpm --filter @itafika/worker exec wrangler secret put MODERATOR_TOKENS
+```
+
+For local development, put the same line in `packages/worker/.dev.vars`, which Git ignores.
+
+Providers sign in with a token too. This creates one, shows it once, and stores only its
+hash. Leave out `--remote` to add it to your local database instead:
+
+```bash
+pnpm --filter @itafika/worker provider:token --provider-id mololine --display-name "Mololine Nakuru desk" --remote
+```
+
+From then on, bookings for that provider wait for it to accept them in the portal.
+
+## Step 8: Test It
 
 Once the deploy finishes, Cloudflare will give you a URL. Test it using `curl` or your browser:
 

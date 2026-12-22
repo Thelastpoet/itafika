@@ -149,7 +149,7 @@ POST /v1/quotes
 POST /v1/deliveries
 ```
 
-**D. Tracking.** Different providers track differently. Itafika turns all their updates into five simple states: `package_picked`, `in_transit`, `at_sorting_hub`, `ready_for_pickup`, and `delivered`. You only have to learn one set of statuses.
+**D. Tracking.** Different providers track differently. Itafika turns all their updates into one set of states: two for the booking (`booking_requested`, `booking_confirmed`), five for the parcel (`package_picked`, `in_transit`, `at_sorting_hub`, `ready_for_pickup`, `delivered`), and `delivery_cancelled`. You only have to learn one set of statuses.
 
 ```
 GET /v1/deliveries/{tracking_id}/track

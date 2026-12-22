@@ -29,7 +29,14 @@ Our goal is to make sure the repository always tells the truth about what it can
 - [ ] If there are new database tables or seed data, are they clearly documented?
 - [ ] If there are any known bugs in the deployment, did you list them in your pull request?
 
-## 6. Check for Contributors
+## 6. Check Customer Data and Provider Access
+Complete these before inviting providers to the public portal.
+- [ ] Is the ODPC (data protection office) registration status recorded?
+- [ ] Do bookings still store shop references only (ADR 0025)?
+- [ ] Do the tests for daily cleanup, provider access and the public export pass?
+- [ ] Has a maintainer recorded their approval to launch?
+
+## 7. Check for Contributors
 - [ ] If a feature moved from "Planned" to "Finished," did you update the status?
 - [ ] If you added a new coding rule, did you add it to `docs/engineering-principles.md`?
 

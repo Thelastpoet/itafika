@@ -3,7 +3,9 @@ packages:
   - "apps/*"
   - "examples/*"
 
-onlyBuiltDependencies:
-  - esbuild
-  - workerd
-  - sharp
+engineStrict: true
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: true
