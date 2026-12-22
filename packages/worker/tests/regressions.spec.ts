@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { providerTokenHash } from "../src/provider-auth.js";
 import { runDailyMaintenance } from "../src/maintenance.js";
+import { reviewer } from "./access.js";
 
 const BASE = "https://api.itafika.dev";
-const MODERATOR = { authorization: "Bearer test-moderator-token", "content-type": "application/json" };
 const PROVIDER = { authorization: "Bearer regression-provider-token", "content-type": "application/json" };
 
 const get = (path: string, headers: HeadersInit = {}) => SELF.fetch(`${BASE}${path}`, { headers });
@@ -56,7 +56,7 @@ async function submitAndApprove(target: string, operation: string, payload: Reco
 	const created = await submit(target, operation, payload);
 	expect(created.status).toBe(201);
 	const { id } = (await created.json()) as { id: string };
-	return post(`/v1/submissions/${id}/approve`, {}, MODERATOR);
+	return post(`/review/submissions/${id}/approve`, {}, await reviewer());
 }
 
 describe("request handling", () => {
@@ -169,16 +169,17 @@ describe("moderation", () => {
 		const rate = { provider_id: "a|b|c|d", origin_zone_id: "x", destination_zone_id: "y", base_cost_kes: 1, cost_per_kg_kes: 0, est_time: "1 hour", collection_type: "office_pickup", source: "s", junk: "z" };
 		const created = (await (await submit("rates", "create", rate)).json()) as { id: string; payload: Record<string, unknown> };
 		expect(created.payload).not.toHaveProperty("junk");
-		expect((await get(`/v1/submissions/${created.id}`, MODERATOR)).status).toBe(200);
+		expect((await get(`/review/submissions/${created.id}`, await reviewer())).status).toBe(200);
 	});
 
 	it("approves once when two reviewers act together, and honours the list limit", async () => {
 		const { id } = (await (await submit("modes", "create", { id: "ferry", label: "Ferry", description: null, source: "s" })).json()) as { id: string };
-		const results = await Promise.all([1, 2].map(() => post(`/v1/submissions/${id}/approve`, {}, MODERATOR)));
+		const headers = await reviewer();
+		const results = await Promise.all([1, 2].map(() => post(`/review/submissions/${id}/approve`, {}, headers)));
 		expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
 		const { n } = (await env.itafika.prepare("SELECT count(*) AS n FROM change_log WHERE submission_id = ?").bind(id).first<{ n: number }>())!;
 		expect(n).toBe(1);
-		const { submissions } = (await (await get("/v1/submissions?limit=1", MODERATOR)).json()) as { submissions: unknown[] };
+		const { submissions } = (await (await get("/review/submissions?limit=1", await reviewer())).json()) as { submissions: unknown[] };
 		expect(submissions).toHaveLength(1);
 	});
 });
@@ -202,7 +203,7 @@ describe("daily maintenance", () => {
 			redactedProviderTokens: 1,
 		});
 		expect(await statuses(trackingId)).toEqual(["booking_requested", "delivery_cancelled"]);
-		const detail = (await (await get("/v1/submissions/sub_old_ok", MODERATOR)).json()) as { submission: { payload: unknown; submitted_by: string } };
+		const detail = (await (await get("/review/submissions/sub_old_ok", await reviewer())).json()) as { submission: { payload: unknown; submitted_by: string } };
 		expect(detail.submission.payload).toEqual({ redacted: true });
 		expect(detail.submission.submitted_by).toBe("[redacted-retention]");
 		expect(await runDailyMaintenance(env.itafika, now)).toMatchObject({ expiredProviderTasks: 0, redactedApprovedSubmissions: 0, redactedProviderTokens: 0 });

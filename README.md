@@ -40,7 +40,7 @@ itafika/
 │   ├── openapi.yaml        · the API design
 │   ├── adapter-contract.md · how to connect a new delivery provider
 │   └── data/               · reference-data seed and public snapshot format
-├── apps/portal/           pages for contributors, moderators and providers
+├── apps/portal/           pages to suggest data and review it
 ├── packages/              the working API code (TypeScript)
 │   ├── core/               · the engine that calculates prices and routes
 │   ├── adapters/           · examples of how to connect to providers

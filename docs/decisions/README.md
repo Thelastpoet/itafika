@@ -32,6 +32,8 @@ Per [GOVERNANCE.md](../../GOVERNANCE.md), any change to the spec is accompanied 
 | [0025](0025-delivery-orchestration-boundary.md) | Itafika is a delivery orchestration API/control plane | Accepted |
 | [0026](0026-provider-answers-pending-bookings.md) | One status rule, and only the provider answers a pending booking | Accepted |
 | [0027](0027-no-automatic-confirmation.md) | Itafika never confirms a booking on a provider's behalf | Accepted |
+| [0028](0028-no-public-accounts.md) | The site has no public accounts | Accepted |
+| [0029](0029-review-behind-cloudflare-access.md) | Cloudflare Access protects the review page | Accepted |
 
 ADRs 0022-0025 are a related set that reframes Phase 2. 0022 establishes the provider
 supply layer. 0023 moves the source of truth to D1 with online moderation, a change-log

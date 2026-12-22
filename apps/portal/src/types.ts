@@ -54,10 +54,6 @@ export interface PortalContext {
   refreshReference: () => Promise<void>;
   contributorName: string;
   setContributorName: (name: string) => void;
-  moderatorToken: string;
-  setModeratorToken: (token: string) => void;
-  providerToken: string;
-  setProviderToken: (token: string) => void;
   /** What the contributor just sent, for the thank-you page. */
   sentItems: string[];
   setSentItems: (items: string[]) => void;
@@ -66,5 +62,4 @@ export interface PortalContext {
 
 export interface RouteProps {
   context: PortalContext;
-  params: Record<string, string>;
 }

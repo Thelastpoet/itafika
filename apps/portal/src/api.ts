@@ -1,38 +1,9 @@
-import type {
-  ChangeLogEntry,
-  ProviderBookingDetail,
-  ProviderBookingEventRequest,
-  ProviderBookingStatus,
-  ProviderBookingSummary,
-  ProviderMeResponse,
-  ProviderSubmissionRequest,
-  ReferenceExport,
-  Submission,
-  SubmissionCreateRequest,
-  SubmissionDetail,
-  SubmissionStatus,
-  SubmissionTarget,
-} from "@itafika/core";
+import type { ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
 
 /** The most rows the API returns in one list. */
 export const LIST_LIMIT = 500;
 
-type QueryValue = string | number | boolean | null | undefined;
-
-export interface SubmissionFilters {
-  status?: SubmissionStatus;
-  target?: SubmissionTarget;
-}
-
-export interface ChangeLogFilters {
-  target?: SubmissionTarget;
-  row_key?: string;
-  limit?: number;
-}
-
-export interface ProviderBookingFilters {
-  status?: ProviderBookingStatus;
-}
+const SIGNED_OUT = "Your sign-in has ended. Reload the page to sign in again.";
 
 const FRIENDLY_ERRORS: Record<string, string> = {
   row_exists: "This is already in the data, so it can't be added again.",
@@ -40,9 +11,7 @@ const FRIENDLY_ERRORS: Record<string, string> = {
   id_taken: "Another place already uses this code. Reload the page and send it again.",
   rate_limited: "You're sending too quickly. Wait a minute, then try again.",
   already_reviewed: "Someone has already reviewed this.",
-  invalid_task_state: "This booking has already been answered, has expired, or still needs an answer.",
-  invalid_status_transition: "The delivery can't move from its current status to that one.",
-  unauthorized: "That token isn't valid. Sign out, then enter it again.",
+  unauthorized: SIGNED_OUT,
   not_found: "We couldn't find what you were looking for.",
 };
 
@@ -68,25 +37,6 @@ async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-function buildQuery(params: Record<string, QueryValue>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === "") continue;
-    search.set(key, String(value));
-  }
-  const query = search.toString();
-  return query.length ? `?${query}` : "";
-}
-
-export function buildAuthorizedInit(token: string, init: RequestInit = {}): RequestInit {
-  const headers = new Headers(init.headers ?? {});
-  headers.set("authorization", `Bearer ${token}`);
-  if (!headers.has("content-type") && init.body !== undefined) {
-    headers.set("content-type", "application/json");
-  }
-  return { ...init, headers };
-}
-
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -94,6 +44,8 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new Error("We couldn't reach Itafika. Check your connection and try again.");
   }
+  // Cloudflare Access answers an ended sign-in by redirecting to its login page.
+  if (response.type === "opaqueredirect") throw new Error(SIGNED_OUT);
   return readJson<T>(response);
 }
 
@@ -109,90 +61,24 @@ export function createSubmission(input: SubmissionCreateRequest): Promise<Submis
   });
 }
 
-export function listSubmissions(token: string, filters: SubmissionFilters = {}): Promise<{ submissions: Submission[] }> {
-  return fetchJson<{ submissions: Submission[] }>(
-    `/v1/submissions${buildQuery({ status: filters.status, target: filters.target, limit: LIST_LIMIT })}`,
-    buildAuthorizedInit(token),
-  );
-}
+// Reviewing: Cloudflare Access signs the reviewer in before these reach the API (ADR 0029).
 
-export function getSubmission(token: string, id: string): Promise<SubmissionDetail> {
-  return fetchJson<SubmissionDetail>(`/v1/submissions/${encodeURIComponent(id)}`, buildAuthorizedInit(token));
-}
-
-export function approveSubmission(token: string, id: string, note?: string): Promise<Submission> {
-  return fetchJson<Submission>(`/v1/submissions/${encodeURIComponent(id)}/approve`, buildAuthorizedInit(token, {
+const review = (path: string, body?: object) =>
+  fetchJson<Submission>(`/review/submissions/${path}`, {
     method: "POST",
-    body: JSON.stringify(note ? { note } : {}),
-  }));
+    redirect: "manual",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+
+export function listSubmissions(status: SubmissionStatus): Promise<{ submissions: Submission[] }> {
+  return fetchJson<{ submissions: Submission[] }>(`/review/submissions?status=${status}&limit=${LIST_LIMIT}`, { redirect: "manual" });
 }
 
-export function rejectSubmission(token: string, id: string, note: string): Promise<Submission> {
-  return fetchJson<Submission>(`/v1/submissions/${encodeURIComponent(id)}/reject`, buildAuthorizedInit(token, {
-    method: "POST",
-    body: JSON.stringify({ note }),
-  }));
+export function approveSubmission(id: string): Promise<Submission> {
+  return review(`${encodeURIComponent(id)}/approve`);
 }
 
-export function listChangeLog(token: string, filters: ChangeLogFilters = {}): Promise<{ changes: ChangeLogEntry[] }> {
-  return fetchJson<{ changes: ChangeLogEntry[] }>(
-    `/v1/change-log${buildQuery({ target: filters.target, row_key: filters.row_key, limit: filters.limit })}`,
-    buildAuthorizedInit(token),
-  );
-}
-
-export function providerMe(token: string): Promise<ProviderMeResponse> {
-  return fetchJson<ProviderMeResponse>("/v1/provider/me", buildAuthorizedInit(token));
-}
-
-export function providerCreateSubmission(token: string, input: ProviderSubmissionRequest): Promise<Submission> {
-  return fetchJson<Submission>("/v1/provider/submissions", buildAuthorizedInit(token, {
-    method: "POST",
-    body: JSON.stringify(input),
-  }));
-}
-
-export function providerListBookings(
-  token: string,
-  filters: ProviderBookingFilters = {},
-): Promise<{ bookings: ProviderBookingSummary[] }> {
-  return fetchJson<{ bookings: ProviderBookingSummary[] }>(
-    `/v1/provider/bookings${buildQuery({ status: filters.status, limit: LIST_LIMIT })}`,
-    buildAuthorizedInit(token),
-  );
-}
-
-export function providerGetBooking(token: string, id: string): Promise<ProviderBookingDetail> {
-  return fetchJson<ProviderBookingDetail>(`/v1/provider/bookings/${encodeURIComponent(id)}`, buildAuthorizedInit(token));
-}
-
-export function providerAcceptBooking(token: string, id: string): Promise<ProviderBookingDetail> {
-  return fetchJson<ProviderBookingDetail>(
-    `/v1/provider/bookings/${encodeURIComponent(id)}/accept`,
-    buildAuthorizedInit(token, { method: "POST" }),
-  );
-}
-
-export function providerRejectBooking(token: string, id: string, note: string): Promise<ProviderBookingDetail> {
-  return fetchJson<ProviderBookingDetail>(
-    `/v1/provider/bookings/${encodeURIComponent(id)}/reject`,
-    buildAuthorizedInit(token, {
-      method: "POST",
-      body: JSON.stringify({ note }),
-    }),
-  );
-}
-
-export function providerAppendTrackingEvent(
-  token: string,
-  id: string,
-  input: ProviderBookingEventRequest,
-): Promise<ProviderBookingDetail> {
-  return fetchJson<ProviderBookingDetail>(
-    `/v1/provider/bookings/${encodeURIComponent(id)}/events`,
-    buildAuthorizedInit(token, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
-  );
+export function rejectSubmission(id: string, note: string): Promise<Submission> {
+  return review(`${encodeURIComponent(id)}/reject`, { note });
 }
