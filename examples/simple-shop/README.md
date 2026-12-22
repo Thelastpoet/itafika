@@ -27,7 +27,7 @@ Point it at the live Worker with `ITAFIKA_API`, and change the customer's destin
 with `DESTINATION`:
 
 ```bash
-ITAFIKA_API=https://itafika-api.emcie4.workers.dev \
+ITAFIKA_API=https://itafika-tuu.pages.dev \
   DESTINATION=Nakuru \
   pnpm --filter @itafika/example-simple-shop start
 ```
