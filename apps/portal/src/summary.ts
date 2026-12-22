@@ -1,7 +1,7 @@
 import type { Submission } from "@itafika/core";
 
 import { ZONE_TYPE_OPTIONS } from "./constants.js";
-import { priceText, routeText, zoneName } from "./format.js";
+import { priceText, routeText, weightText, zoneName } from "./format.js";
 import { findRate } from "./submissions.js";
 import type { ProviderRow, RateRow, ReferenceData, ZoneRow } from "./types.js";
 
@@ -23,7 +23,6 @@ const text = (value: unknown) => (value === null || value === undefined ? "" : S
 const RATE_FIELDS: Array<[label: string, show: (rate: RateRow) => string]> = [
   ["Price", (rate) => priceText(rate.base_cost_kes, rate.cost_per_kg_kes)],
   ["Time", (rate) => rate.est_time],
-  ["Heaviest parcel", (rate) => (rate.max_weight_kg === null ? "no limit given" : `${rate.max_weight_kg} kg`)],
   ["Collection", (rate) => collectionText(rate)],
 ];
 
@@ -86,15 +85,28 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
   const current = findRate(reference.rates, rate);
   const places = (row: ZoneRow | undefined) => row ?? { name: "Unknown place", town: "Unknown place" };
   const town = (id: string) => reference.zones.find((zone) => zone.id === id)?.town;
+  // Compare like with like: for each route, only the price that a parcel of this weight would get.
+  const takesIt = (row: RateRow) => (row.max_weight_kg ?? Infinity) >= (rate.max_weight_kg ?? 0);
   const sameTowns = reference.rates.filter(
-    (row) => row !== current && from && to && town(row.origin_zone_id) === from.town && town(row.destination_zone_id) === to.town,
+    (row) =>
+      row !== current && takesIt(row) && from && to && town(row.origin_zone_id) === from.town && town(row.destination_zone_id) === to.town,
+  );
+  const alike = sameTowns.filter(
+    (row) =>
+      !sameTowns.some(
+        (other) =>
+          other.provider_id === row.provider_id &&
+          other.origin_zone_id === row.origin_zone_id &&
+          other.destination_zone_id === row.destination_zone_id &&
+          (other.max_weight_kg ?? Infinity) < (row.max_weight_kg ?? Infinity),
+      ),
   );
 
   let problem: string | null = null;
   if (missing.length > 0) problem = `This can't be approved, because we don't list ${missing.join(" or ")}.`;
   else if (toApproveFirst.length > 0) problem = `Approve ${toApproveFirst.join(" and ")} first.`;
-  else if (submission.operation === "create" && current) problem = `We already list this route at ${priceText(current.base_cost_kes, current.cost_per_kg_kes)}.`;
-  else if (submission.operation === "update" && !current) problem = "We no longer list this route, so there is nothing to correct.";
+  else if (submission.operation === "create" && current) problem = `We already list this route at ${priceText(current.base_cost_kes, current.cost_per_kg_kes)} (${weightText(current.max_weight_kg)}).`;
+  else if (submission.operation === "update" && !current) problem = "We no longer list a price for this route and weight, so there is nothing to correct.";
 
   return {
     title: routeText(places(from), places(to)),
@@ -102,19 +114,19 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
     lines: [
       transporter?.name ?? rate.provider_id,
       from && to && from.town !== to.town ? `From ${from.name} to ${to.name}` : "",
-      [rate.est_time, rate.max_weight_kg === null ? "" : `up to ${rate.max_weight_kg} kg`, collectionText(rate)].filter(Boolean).join(", "),
+      [rate.est_time, weightText(rate.max_weight_kg), collectionText(rate)].filter(Boolean).join(", "),
     ].filter(Boolean),
     changes:
       submission.operation === "update" && current
         ? RATE_FIELDS.filter(([, show]) => show(current) !== show(rate)).map(([label, show]) => `${label}: ${show(current)} → ${show(rate)}`)
         : [],
-    others: [...new Set(sameTowns
+    others: [...new Set(alike
       .sort((a, b) => a.base_cost_kes - b.base_cost_kes)
       .map((row) => {
         const name = reference.providers.find((provider) => provider.id === row.provider_id)?.name ?? row.provider_id;
         // The same transporter can serve two places in one town.
         const where = row.provider_id === rate.provider_id ? ` to ${zoneName(reference, row.destination_zone_id)}` : "";
-        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)}`;
+        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)} (${weightText(row.max_weight_kg)})`;
       }))],
     problem,
   };

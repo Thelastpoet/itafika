@@ -33,7 +33,7 @@ describe("summarize", () => {
       title: "Nairobi to Nakuru",
       price: "KES 450",
       changes: ["Price: KES 400 → KES 450"],
-      others: ["Posta KES 320"],
+      others: ["Posta KES 320 (up to 20 kg)"],
       problem: null,
     });
   });
@@ -51,6 +51,12 @@ describe("summarize", () => {
 
   it("blocks a new price for a route that is already listed", () => {
     expect(summarize(suggest("rates", "create", rate("posta", 300)), reference, []).problem).toContain("KES 320");
+  });
+
+  it("compares with the price each transporter has for that weight", () => {
+    const rates = [rate("posta", 300, { max_weight_kg: 5 }), rate("posta", 450, { max_weight_kg: 10 }), rate("posta", 150, { cost_per_kg_kes: 30, max_weight_kg: null })];
+    const summary = summarize(suggest("rates", "create", rate("mololine", 400, { max_weight_kg: 8 })), { ...reference, rates }, []);
+    expect(summary).toMatchObject({ others: ["Posta KES 450 (up to 10 kg)"], problem: null });
   });
 
   it("does not print undefined once the details are removed", () => {

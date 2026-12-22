@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import type { ListedNames, ListedPrice, SubmissionCreateRequest } from "@itafika/core";
 
-import { createSubmission, getListedPrice } from "./api.js";
+import { createSubmission, getListedPrices } from "./api.js";
 import type { Option } from "./choices.js";
 import { priceText, providerName, routeText, zoneName } from "./format.js";
 import { EMPTY_ZONE, PlaceField, ZoneFields } from "./places.js";
 import { GENERAL_SOURCES, PRICE_SOURCES, joinSource, monthOptions, sourceFollowUp, splitSource } from "./source.js";
-import { findMode, findProvider, findZone, modeDraft, providerDraft, rateDraft, zoneDraft } from "./submissions.js";
+import { findMode, findProvider, findZone, modeDraft, providerDraft, rateDraft, replacedPrice, zoneDraft } from "./submissions.js";
 import type { ModeRow, PortalContext, RouteProps, ZoneRow } from "./types.js";
 import { Ticket } from "./ticket.js";
 import { Banner, Button, ChoiceField, ChoiceOrTextField, Form, Link, NEW, Panel, TextAreaField, TextField, useAction } from "./ui.js";
-import { buildZoneId, newZoneNumber, slugId, validateNewProvider, validateNewZone, validateRateForm } from "./validation.js";
+import { NO_LIMIT, buildZoneId, newZoneNumber, slugId, validateNewProvider, validateNewZone, validateRateForm } from "./validation.js";
 import type { NewZoneValues, RateFormValues } from "./validation.js";
 
 type Errors = Record<string, string | undefined>;
@@ -206,11 +206,38 @@ const EMPTY_PRICE: PriceValues = {
   source: "",
 };
 
-function PriceFields({ values, onChange, errors }: { values: PriceValues; onChange: (values: PriceValues) => void; errors: Errors }) {
+/** On a route with prices, "not sure" would not say which one to change, so the listed weights are offered. */
+function weightOptions(listed: readonly ListedPrice[]): Option[] {
+  if (listed.length === 0) return WEIGHT_OPTIONS;
+  const limits = listed.flatMap(({ max_weight_kg: kg }) => (kg === null ? [] : [{ value: String(kg), label: `${kg} kg` }]));
+  return [...limits, { value: NO_LIMIT, label: limits.length > 0 ? "Heavier than these" : "No limit" }];
+}
+
+function PriceFields({
+  values,
+  onChange,
+  errors,
+  listed,
+}: {
+  values: PriceValues;
+  onChange: (values: PriceValues) => void;
+  errors: Errors;
+  listed: readonly ListedPrice[];
+}) {
   const set = (change: Partial<PriceValues>) => onChange({ ...values, ...change });
   const perKg = values.cost_per_kg_kes !== "0";
   return (
     <>
+      <ChoiceOrTextField
+        label="What is the heaviest parcel at this price?"
+        name="max_weight_kg"
+        options={weightOptions(listed)}
+        other={{ label: "Heaviest parcel (kg)", inputMode: "decimal" }}
+        value={values.max_weight_kg}
+        onChange={(max_weight_kg) => set({ max_weight_kg })}
+        error={errors.max_weight_kg}
+      />
+      <CurrentPrice listed={listed} maxWeightKg={values.max_weight_kg} />
       <TextField
         label="Price (KES)"
         name="base_cost_kes"
@@ -250,15 +277,6 @@ function PriceFields({ values, onChange, errors }: { values: PriceValues; onChan
         onChange={(est_time) => set({ est_time })}
         error={errors.est_time}
       />
-      <ChoiceOrTextField
-        label="What is the heaviest parcel they take?"
-        name="max_weight_kg"
-        options={WEIGHT_OPTIONS}
-        other={{ label: "Heaviest parcel (kg)", inputMode: "decimal" }}
-        value={values.max_weight_kg}
-        onChange={(max_weight_kg) => set({ max_weight_kg })}
-        error={errors.max_weight_kg}
-      />
       <ChoiceField
         label="How does the customer get the parcel?"
         name="collection_type"
@@ -272,11 +290,14 @@ function PriceFields({ values, onChange, errors }: { values: PriceValues; onChan
   );
 }
 
-function CurrentPrice({ price }: { price: ListedPrice | null }) {
-  if (!price) return null;
+function CurrentPrice({ listed, maxWeightKg }: { listed: readonly ListedPrice[]; maxWeightKg: string }) {
+  if (listed.length === 0 || !maxWeightKg) return null;
+  const price = replacedPrice(maxWeightKg, listed);
   return (
     <Banner>
-      This route is listed at {priceText(price.base_cost_kes, price.cost_per_kg_kes)}. What you send will replace it once approved.
+      {price
+        ? `Listed now at ${priceText(price.base_cost_kes, price.cost_per_kg_kes)}. What you send will replace it once approved.`
+        : "We have no price for this weight yet."}
     </Banner>
   );
 }
@@ -337,7 +358,9 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
   const [destinationNumber] = useState(newZoneNumber);
   const [price, setPrice] = useState(EMPTY_PRICE);
   const [errors, setErrors] = useState<Errors>({});
-  const [listed, setListed] = useState<ListedPrice | null>(null);
+  const [listed, setListed] = useState<ListedPrice[]>([]);
+  // The route those prices are for, so going back and forth keeps the weight that was chosen.
+  const [listedRoute, setListedRoute] = useState("");
   const lookup = useAction();
   const { busy, error, send } = useSend(context);
 
@@ -394,6 +417,8 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
         };
       case 2: {
         const { provider_id, origin_zone_id, destination_zone_id, ...priceErrors } = rateErrors;
+        // On a listed route the weight says which price is replaced, so it can't be left out.
+        if (listed.length > 0 && !price.max_weight_kg.trim()) return { ...priceErrors, max_weight_kg: "Enter the weight." };
         return priceErrors;
       }
       default:
@@ -408,7 +433,13 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
     if (step === 1) {
       const isNew = [provider, origin, destination].includes(NEW);
       void lookup.run(async () => {
-        setListed(isNew ? null : await getListedPrice(provider, origin, destination));
+        const route = [provider, origin, destination].join("|");
+        const prices = isNew ? [] : await getListedPrices(provider, origin, destination);
+        setListed(prices);
+        if (route !== listedRoute) {
+          setListedRoute(route);
+          setPrice({ ...price, max_weight_kg: prices[0] ? String(prices[0].max_weight_kg ?? NO_LIMIT) : "" });
+        }
         setStep(2);
       });
       return;
@@ -421,7 +452,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
       ...(provider === NEW ? providerItems(newProvider.name, newProvider.type, newProvider.modeLabel, price.source) : []),
       ...(origin === NEW ? [{ label: `Place: ${from}`, request: zoneDraft(originId, newOrigin, price.source) }] : []),
       ...(destination === NEW ? [{ label: `Place: ${to}`, request: zoneDraft(destinationId, newDestination, price.source) }] : []),
-      { label: `Price: ${transporter}, ${from} to ${to}`, request: rateDraft(rate, listed !== null) },
+      { label: `Price: ${transporter}, ${from} to ${to}`, request: rateDraft(rate, listed) },
     ]);
   };
 
@@ -435,7 +466,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
         rows={[
           ["Price", price.base_cost_kes ? priceText(Number(price.base_cost_kes) || 0, Number(price.cost_per_kg_kes) || 0) : "…"],
           ["Time", price.est_time || "…"],
-          ["Weight", price.max_weight_kg ? `Up to ${price.max_weight_kg} kg` : "Any"],
+          ["Weight", Number(price.max_weight_kg) ? `Up to ${price.max_weight_kg} kg` : "Any"],
           ["Customer", price.collection_type === "door_delivery" ? "Delivered to their door" : "Collects it"],
           ["How you know", price.source || "…", true],
         ]}
@@ -510,10 +541,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
           ) : null}
 
           {step === 2 ? (
-            <>
-              <CurrentPrice price={listed} />
-              <PriceFields values={price} onChange={setPrice} errors={errors} />
-            </>
+            <PriceFields values={price} onChange={setPrice} errors={errors} listed={listed} />
           ) : null}
 
           {step === 3 ? (

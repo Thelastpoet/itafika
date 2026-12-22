@@ -438,25 +438,24 @@ paths:
   /v1/listed-price:
     get:
       tags: [Contributions]
-      summary: Look up one transporter's listed price on one route
-      operationId: getListedPrice
+      summary: Look up one transporter's listed prices on one route
+      operationId: getListedPrices
       parameters:
         - { name: provider_id, in: query, required: true, schema: { type: string } }
         - { name: origin_zone_id, in: query, required: true, schema: { type: string } }
         - { name: destination_zone_id, in: query, required: true, schema: { type: string } }
       responses:
         '200':
-          description: The listed price, or null when none is listed.
+          description: One price for each weight band, lightest first. Empty when none is listed (ADR 0034).
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  price:
-                    oneOf:
-                      - { $ref: '#/components/schemas/ListedPrice' }
-                      - { type: 'null' }
-                required: [price]
+                  prices:
+                    type: array
+                    items: { $ref: '#/components/schemas/ListedPrice' }
+                required: [prices]
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
@@ -1373,7 +1372,10 @@ components:
       properties:
         base_cost_kes: { type: integer }
         cost_per_kg_kes: { type: integer }
-      required: [base_cost_kes, cost_per_kg_kes]
+        max_weight_kg:
+          type: [number, 'null']
+          description: The heaviest parcel at this price. Null means no limit.
+      required: [base_cost_kes, cost_per_kg_kes, max_weight_kg]
 
     ListedNames:
       type: object

@@ -51,7 +51,8 @@ function isNumberBetween(value: unknown, min: number, max: number): value is num
 
 const TARGETS: Record<SubmissionTarget, TargetRules> = {
   rates: {
-    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id"],
+    // The weight limit is part of the key: a route has one price for each weight band (ADR 0034).
+    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id", "max_weight_kg"],
     parse(p) {
       const provider_id = parseText(p.provider_id);
       const origin_zone_id = parseText(p.origin_zone_id);
@@ -133,10 +134,13 @@ function toSubmission(row: SubmissionRow): Submission {
   return { ...row, payload };
 }
 
+/** IS, because a price with no weight limit has NULL in its key. */
+const matches = (columns: readonly string[]) => columns.map((column) => `${column} IS ?`).join(" AND ");
+
 async function loadRow(db: D1Database, target: SubmissionTarget, row: ReferenceRow): Promise<Payload | null> {
   const { keyColumns } = TARGETS[target];
   return await db
-    .prepare(`SELECT * FROM ${target} WHERE ${keyColumns.map((column) => `${column} = ?`).join(" AND ")}`)
+    .prepare(`SELECT * FROM ${target} WHERE ${matches(keyColumns)}`)
     .bind(...keyColumns.map((column) => row[column]))
     .first<Payload>();
 }
@@ -259,7 +263,7 @@ function writeRow(db: D1Database, submission: Submission, row: ReferenceRow): D1
   return db
     .prepare(
       `UPDATE ${target} SET ${changed.map((column) => `${column} = ?`).join(", ")}
-       WHERE ${keyColumns.map((column) => `${column} = ?`).join(" AND ")} AND ${NEWLY_APPROVED}`,
+       WHERE ${matches(keyColumns)} AND ${NEWLY_APPROVED}`,
     )
     .bind(...changed.map((column) => row[column]), ...keyColumns.map((column) => row[column]), id, id);
 }

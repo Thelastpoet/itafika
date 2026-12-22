@@ -44,7 +44,7 @@ The sample has `boda_rider`, `matatu_sacco`, `bus`, `national_courier`, `shuttle
 
 ## `rates.csv`: the price list
 
-One row for each transporter, start and destination.
+One row for each transporter, start, destination and weight limit.
 
 | Column | Type | Notes |
 |--------|------|-------|
@@ -54,11 +54,13 @@ One row for each transporter, start and destination.
 | `base_cost_kes` | integer | Starting price in KES. |
 | `cost_per_kg_kes` | integer | Extra cost for every kg. Use `0` for flat-rate. |
 | `est_time` | string | How long it takes, e.g. `45 mins`, `3 hours`, `next day`. |
-| `max_weight_kg` | number | Maximum weight allowed. Leave blank if there's no limit. |
+| `max_weight_kg` | number | The heaviest parcel at this price. Leave blank if there's no limit. |
 | `collection_type` | enum | `office_pickup` or `door_delivery`. |
 | `source` | string | How the price is known, e.g. `Asked at the Nyeri stage, December 2026`. |
 
 **How prices are calculated:** `Total Cost = base_cost + (weight rounded up to a whole kg * cost_per_kg)`, rounded to the nearest 10 KES.
+
+**Which row is used:** the one with the lowest `max_weight_kg` that still takes the parcel.
 
 ## `freshness.csv`: when each town was last checked
 

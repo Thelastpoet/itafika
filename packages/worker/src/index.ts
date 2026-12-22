@@ -39,7 +39,7 @@ import {
   rejectSubmission,
   type ReviewResult,
 } from "./moderation.js";
-import { findListedPrice, listNames } from "./names-service.js";
+import { findListedPrices, listNames } from "./names-service.js";
 import { listOptions } from "./options-service.js";
 import { safeUtcTimestampKey } from "./policy.js";
 import { authenticateProvider, bearerToken } from "./provider-auth.js";
@@ -297,7 +297,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
             if (!provider || !origin || !destination) {
               throw new InvalidRequest("provider_id, origin_zone_id and destination_zone_id are required");
             }
-            return json({ price: await findListedPrice(db, provider, origin, destination) });
+            return json({ prices: await findListedPrices(db, provider, origin, destination) });
           }),
       });
     case "/v1/options":

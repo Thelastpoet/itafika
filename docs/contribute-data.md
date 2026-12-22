@@ -5,7 +5,7 @@ account.
 
 Open <https://itafika-tuu.pages.dev/contribute/>. You can:
 
-- add a price, or correct one that has changed
+- add a price, or correct one that has changed. A route can have a price for each weight
 - add a town, stage or office
 - add a transporter
 - add a type of transport

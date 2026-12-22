@@ -10,14 +10,15 @@ type ExampleRow = Record<"transporter" | "from_name" | "from_town" | "to_name" |
 export async function listNames(db: D1Database): Promise<ListedNames> {
   const [zones, providers, modes] = await db.batch([
     db.prepare(
-      `WITH used AS (SELECT origin_zone_id AS id FROM rates UNION ALL SELECT destination_zone_id FROM rates),
+      `WITH routes AS (SELECT DISTINCT provider_id, origin_zone_id, destination_zone_id FROM rates),
+            used AS (SELECT origin_zone_id AS id FROM routes UNION ALL SELECT destination_zone_id FROM routes),
             places AS (SELECT id, count(*) AS prices FROM used GROUP BY id)
        SELECT zones.id, name, type, town, county FROM zones LEFT JOIN places ON places.id = zones.id
        ORDER BY sum(coalesce(prices, 0)) OVER (PARTITION BY town) DESC, town, coalesce(prices, 0) DESC, name`,
     ),
     db.prepare(
       `SELECT id, name, type FROM providers
-       LEFT JOIN (SELECT provider_id, count(*) AS prices FROM rates GROUP BY provider_id) ON provider_id = id
+       LEFT JOIN (SELECT provider_id, count(DISTINCT origin_zone_id || '|' || destination_zone_id) AS prices FROM rates GROUP BY provider_id) ON provider_id = id
        ORDER BY coalesce(prices, 0) DESC, name`,
     ),
     db.prepare("SELECT id, label FROM modes ORDER BY id"),
@@ -38,6 +39,13 @@ export async function listNames(db: D1Database): Promise<ListedNames> {
        JOIN zones AS start ON start.id = origin_zone_id
        JOIN zones AS finish ON finish.id = destination_zone_id
        WHERE start.town = ? AND finish.town = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM rates AS lighter
+         WHERE lighter.provider_id = rates.provider_id
+           AND lighter.origin_zone_id = rates.origin_zone_id
+           AND lighter.destination_zone_id = rates.destination_zone_id
+           AND lighter.max_weight_kg < coalesce(rates.max_weight_kg, 1e9)
+       )
        ORDER BY base_cost_kes, providers.name LIMIT 1`,
     )
     .bind(first ?? "", second ?? "")
@@ -47,15 +55,20 @@ export async function listNames(db: D1Database): Promise<ListedNames> {
   return { ...names, example: { ...price, from: { name: from_name, town: from_town }, to: { name: to_name, town: to_town } } };
 }
 
-/** The price listed for one transporter on one route, so a contributor can see what they would replace. */
-export async function findListedPrice(
+/** One transporter's prices on one route, lightest first, so a contributor can see what they would replace. */
+export async function findListedPrices(
   db: D1Database,
   providerId: string,
   originZoneId: string,
   destinationZoneId: string,
-): Promise<ListedPrice | null> {
-  return await db
-    .prepare("SELECT base_cost_kes, cost_per_kg_kes FROM rates WHERE provider_id = ? AND origin_zone_id = ? AND destination_zone_id = ?")
+): Promise<ListedPrice[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT base_cost_kes, cost_per_kg_kes, max_weight_kg FROM rates
+       WHERE provider_id = ? AND origin_zone_id = ? AND destination_zone_id = ?
+       ORDER BY max_weight_kg IS NULL, max_weight_kg`,
+    )
     .bind(providerId, originZoneId, destinationZoneId)
-    .first<ListedPrice>();
+    .all<ListedPrice>();
+  return results;
 }

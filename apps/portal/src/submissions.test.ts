@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { safeLink } from "./format.js";
+import { NO_LIMIT } from "./validation.js";
 import { countyOf, findProvider, findZone, rateDraft } from "./submissions.js";
 
 const values = {
@@ -16,13 +17,19 @@ const values = {
 };
 
 describe("rateDraft", () => {
-  it("sends a price for a listed route as an update, so it can be approved", () => {
-    expect(rateDraft(values, true).operation).toBe("update");
-    expect(rateDraft(values, false).operation).toBe("create");
+  it("replaces the listed price for the same weight, and adds one for any other weight", () => {
+    const listed = [
+      { base_cost_kes: 350, cost_per_kg_kes: 0, max_weight_kg: 7 },
+      { base_cost_kes: 0, cost_per_kg_kes: 29, max_weight_kg: null },
+    ];
+    expect(rateDraft({ ...values, max_weight_kg: "7" }, listed).operation).toBe("update");
+    expect(rateDraft({ ...values, max_weight_kg: NO_LIMIT }, listed)).toMatchObject({ operation: "update", payload: { max_weight_kg: null } });
+    expect(rateDraft({ ...values, max_weight_kg: "10" }, listed).operation).toBe("create");
+    expect(rateDraft(values, []).operation).toBe("create");
   });
 
   it("trims text and turns a blank weight limit into null", () => {
-    expect(rateDraft(values, false).payload).toMatchObject({ est_time: "3 hours", source: "desk call", base_cost_kes: 450, max_weight_kg: null });
+    expect(rateDraft(values, []).payload).toMatchObject({ est_time: "3 hours", source: "desk call", base_cost_kes: 450, max_weight_kg: null });
   });
 });
 

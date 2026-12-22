@@ -23,6 +23,9 @@ beforeAll(async () => {
     env.itafika.prepare(rate).bind("busy", "NBI", "KSM", 350),
     env.itafika.prepare(rate).bind("busy", "KSM", "NBI", 987),
     env.itafika.prepare(rate).bind("busy", "NBI", "ATHI", 654),
+    env.itafika.prepare("UPDATE rates SET max_weight_kg = 7"),
+    // A heavier band whose base is lower than the light price. It must not become the example.
+    env.itafika.prepare(rate.replace(",0,", ",29,")).bind("busy", "NBI", "KSM", 0),
   ]);
 });
 
@@ -48,8 +51,11 @@ describe("GET /v1/listed-price", () => {
     `/v1/listed-price?provider_id=${provider}&origin_zone_id=${origin}&destination_zone_id=${destination}`;
 
   it("answers for one route, in one direction", async () => {
-    expect((await get(path("busy", "NBI", "KSM"))).body.price).toEqual({ base_cost_kes: 350, cost_per_kg_kes: 0 });
-    expect((await get(path("busy", "ATHI", "NBI"))).body.price).toBeNull();
+    expect((await get(path("busy", "NBI", "KSM"))).body.prices).toEqual([
+      { base_cost_kes: 350, cost_per_kg_kes: 0, max_weight_kg: 7 },
+      { base_cost_kes: 0, cost_per_kg_kes: 29, max_weight_kg: null },
+    ]);
+    expect((await get(path("busy", "ATHI", "NBI"))).body.prices).toEqual([]);
   });
 
   it("needs the whole route, so it cannot list prices", async () => {

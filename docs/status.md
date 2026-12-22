@@ -3,13 +3,15 @@
 *Last updated 22 December 2026*
 
 The API is live, and a shop can get prices, book and track with it. Two things hold it back:
-prices cover only light parcels, and most transporters never see the booking.
+many towns can't send yet, and most transporters never see the booking.
 
 ## Working now
 
 - **Places.** Search about 490 pickup points in 375 towns.
-- **Prices.** About 1,480 real prices from Posta, Easy Coach, ENA Coach and ParcelGrid. You can send
-  from any place in 36 towns, and each quote says which office takes the parcel.
+- **Prices.** Real prices on about 1,480 routes from Posta, Easy Coach, ENA Coach and ParcelGrid. You
+  can send from any place in 36 towns, and each quote says which office takes the parcel.
+- **Heavier parcels.** Posta takes up to 50 kg, ENA Coach 19 kg and ParcelGrid 15 kg. Easy Coach
+  lists no limit.
 - **Booking and tracking.** Book a quote, get a tracking ID, and record each step. Only
   the shop or the transporter can change a delivery.
 - **Suggestions.** Anyone can add or correct a price, place, transporter or type of transport on
@@ -19,8 +21,6 @@ prices cover only light parcels, and most transporters never see the booking.
 
 ## Not good enough yet
 
-- **Only light parcels have prices.** The limit is 5 kg for Posta, 7 kg for Easy Coach and ENA Coach,
-  and 2 kg for ParcelGrid. Heavier parcels get no options.
 - **Many towns can receive but not send.** Posta and ParcelGrid prices are only from Nairobi. The bus
   companies cover Mombasa, the Rift Valley and western Kenya, so Nyeri, Meru, Thika, Embu and
   Malindi can't send yet.
@@ -34,7 +34,7 @@ prices cover only light parcels, and most transporters never see the booking.
 
 ## Next
 
-1. **More prices.** Heavier parcels, towns that can't send yet, and matatu parcel desks.
+1. **More prices.** Towns that can't send yet, and matatu parcel desks.
 2. **Booking links.** A private link for each booking, so a transporter can accept it on a phone
    without an account ([ADR 0028](decisions/0028-no-public-accounts.md)).
 

@@ -1,9 +1,9 @@
-import type { ProviderSubmissionRequest, SubmissionCreateRequest } from "@itafika/core";
+import type { ListedPrice, ProviderSubmissionRequest, SubmissionCreateRequest } from "@itafika/core";
 
 import { KENYA_COUNTIES } from "./constants.js";
 import type { ModeRow, ProviderRow, RateRow, ZoneRow } from "./types.js";
 import type { NewZoneValues, RateFormValues } from "./validation.js";
-import { slugId } from "./validation.js";
+import { NO_LIMIT, slugId } from "./validation.js";
 
 type Draft = Omit<SubmissionCreateRequest, "submitted_by">;
 
@@ -26,25 +26,32 @@ export function countyOf(town: string, zones: readonly ZoneRow[]): string | unde
   return zones.find((zone) => sameText(zone.town, town))?.county ?? KENYA_COUNTIES.find((county) => sameText(county, town));
 }
 
-type RateKey = Pick<RateRow, "provider_id" | "origin_zone_id" | "destination_zone_id">;
+type RateKey = Pick<RateRow, "provider_id" | "origin_zone_id" | "destination_zone_id" | "max_weight_kg">;
 
 export function findRate(rows: readonly RateRow[], key: RateKey): RateRow | undefined {
   return rows.find(
     (row) =>
       row.provider_id === key.provider_id &&
       row.origin_zone_id === key.origin_zone_id &&
-      row.destination_zone_id === key.destination_zone_id,
+      row.destination_zone_id === key.destination_zone_id &&
+      row.max_weight_kg === key.max_weight_kg,
   );
 }
 
 const optionalNumber = (value: string) => (value.trim() ? Number(value) : null);
+const weightLimit = (value: string) => (value === NO_LIMIT ? null : optionalNumber(value));
 
-/** A price for a route the transporter already serves is sent as a correction, not a new row. */
-export function rateDraft(values: RateFormValues, isListed: boolean): ProviderSubmissionRequest {
+/** The listed price that this one would replace: the one for the same weight (ADR 0034). */
+export function replacedPrice(maxWeightKg: string, listed: readonly ListedPrice[]): ListedPrice | undefined {
+  return listed.find((price) => price.max_weight_kg === weightLimit(maxWeightKg));
+}
+
+/** A price for a weight that is already listed is sent as a correction, not a new row. */
+export function rateDraft(values: RateFormValues, listed: readonly ListedPrice[]): ProviderSubmissionRequest {
   const source = values.source.trim();
   return {
     target: "rates",
-    operation: isListed ? "update" : "create",
+    operation: replacedPrice(values.max_weight_kg, listed) ? "update" : "create",
     payload: {
       provider_id: values.provider_id,
       origin_zone_id: values.origin_zone_id,
@@ -52,7 +59,7 @@ export function rateDraft(values: RateFormValues, isListed: boolean): ProviderSu
       base_cost_kes: Number(values.base_cost_kes),
       cost_per_kg_kes: Number(values.cost_per_kg_kes),
       est_time: values.est_time.trim(),
-      max_weight_kg: optionalNumber(values.max_weight_kg),
+      max_weight_kg: weightLimit(values.max_weight_kg),
       collection_type: values.collection_type,
       source,
     },
