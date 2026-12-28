@@ -18,6 +18,11 @@ customer picks one, and the shop books it. The code works, and it is live at
 - **A price for each weight.** A route can have different prices for light and heavy parcels.
 - **Where each price is from.** Every option names its source, the day it was last checked and the
   heaviest parcel it covers.
+- **Compare and share.** Anyone can compare prices between two towns on the website, see the
+  offices and share the result as a link.
+- **A link for sellers.** A seller chooses a town and a usual parcel weight on
+  [For sellers](https://itafika-tuu.pages.dev/sellers) and sends the link to customers. Each
+  customer chooses their own town and sees the prices. There are no accounts, and nothing is saved.
 - **Pages for routes, towns and transporters.** The website has a page for each route with three or
   more transporters, for each town and for each transporter with prices.
 - **How to reach an office.** Its phone number, hours and directions, when we know them.
@@ -39,8 +44,10 @@ customer picks one, and the shop books it. The code works, and it is live at
 
 - **Tracking from a transporter's own system.** An adapter can get prices and send bookings, but
   Itafika doesn't ask it where a parcel is.
+- **Prices within one town on the website.** It compares prices only between two different towns.
 
-This is next. Other countries, and an app for riders, aren't planned.
+The [roadmap](roadmap.md) says what comes next. Other countries, and an app for riders, aren't
+planned.
 
 ## The data we provide
 

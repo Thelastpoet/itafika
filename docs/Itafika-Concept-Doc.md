@@ -20,6 +20,9 @@ how can this parcel get from here to there, and what does it cost?
 A shop calls the API at checkout. The customer sees the options, picks one, and the shop books it
 and follows it with a tracking ID.
 
+Without a shop website, people can use Itafika's own. A sender compares prices and shares them. A
+seller on WhatsApp or Instagram sends customers one link where they see the price to their town.
+
 ## Who does what
 
 | | Looks after |

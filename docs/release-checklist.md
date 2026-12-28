@@ -17,6 +17,7 @@ Use this before you put a new version online. [How to deploy](deploy-worker.md) 
 ## Check it live
 
 - [ ] A price lookup works.
+- [ ] A [seller's link](https://itafika-tuu.pages.dev/sellers) opens, and choosing a town shows prices.
 - [ ] The contribution form on the website opens and lists places.
 - [ ] `/review` asks you to sign in.
 

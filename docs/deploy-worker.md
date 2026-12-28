@@ -116,7 +116,9 @@ database.
 
 ## The website
 
-Itafika's home page is kept in a separate repository. It forwards `/contribute`, `/assets` and
+Itafika's website is kept in a separate, private repository. It forwards `/contribute`, `/assets` and
 `/v1` to the Worker, and doesn't forward `/review`.
 
 The website uses the newest API, so update the database first, then the Worker, then the website.
+Pushing to its `main` branch puts it online. Route, town, transporter and seller pages can show the
+old version for up to an hour.

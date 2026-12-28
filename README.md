@@ -7,6 +7,8 @@ The same API supports checkout and other tools.
 *Itafika* is Swahili for "it will arrive".
 
 - Website: <https://itafika-tuu.pages.dev>
+- For sellers: [make a link](https://itafika-tuu.pages.dev/sellers) where customers see the price to
+  their town
 - API: `https://itafika-tuu.pages.dev/v1`
 - [What works today, and what doesn't](docs/status.md)
 - [Product roadmap](docs/roadmap.md)
@@ -69,6 +71,8 @@ To add it to a shop, follow the [integration guide](docs/integration-guide.md).
 | `GET` | `/v1/options` | See who delivers to a town, before you know the weight |
 | `POST` | `/v1/quotes` | Get prices between two places |
 | `GET` | `/v1/prices` | Look at prices without making a quote |
+| `POST` | `/v1/quotes/{quote_id}/reports` | Say that a price is wrong |
+| `GET` | `/v1/directory` | List towns and transporters, without prices |
 | `POST` | `/v1/deliveries` | Book a quote and get a tracking ID |
 | `GET` | `/v1/deliveries/{tracking_id}/track` | Get a delivery's status and history |
 | `POST` | `/v1/deliveries/{tracking_id}/events` | Update a delivery's status |
@@ -103,7 +107,7 @@ real prices. To put your own copy online, see [how to deploy](docs/deploy-worker
 | `examples/` | A sample shop checkout |
 | `docs/` | Guides and [decisions](docs/decisions/README.md) |
 
-The website's home page is kept in a separate repository.
+The website is kept in a separate, private repository.
 
 ## Read more
 

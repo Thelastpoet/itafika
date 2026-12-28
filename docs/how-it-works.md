@@ -12,7 +12,9 @@ Reviewer ── Cloudflare Access ─────┘
                  /review
 ```
 
-The website forwards the contribution pages to the Worker, so visitors stay on one address.
+The website forwards the contribution pages to the Worker, so visitors stay on one address. It
+builds its route, town, transporter and seller pages from the API, and keeps each one for up to an
+hour.
 
 ## Getting a price
 
@@ -45,6 +47,15 @@ weight, and its prices are only a starting point.
 
 `GET /v1/directory` lists towns, offices and transporters, without prices. The website's town and
 transporter pages come from it.
+
+## A seller's link
+
+A seller's link looks like `/from/nakuru/2kg`. The town and weight are in the address, so there is
+no account and nothing to save. The customer chooses a town, and the page gets its prices from
+`GET /v1/prices`. The link never expires, and it shows the prices we have now.
+
+The website passes the customer's internet address to the Worker, so these pages count towards the
+[limit](#limits) on looking up prices.
 
 ## Booking
 
