@@ -107,7 +107,7 @@ real prices. To put your own copy online, see [how to deploy](docs/deploy-worker
 | `examples/` | A sample shop checkout |
 | `docs/` | Guides and [decisions](docs/decisions/README.md) |
 
-The website is kept in a separate, private repository.
+The website is kept in a separate repository.
 
 ## Read more
 
