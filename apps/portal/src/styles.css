@@ -396,8 +396,22 @@ fieldset {
   border: 2px solid var(--danger);
 }
 
-.input:focus-visible {
+/* One slim line around the whole box. The clear outline shows in high contrast. */
+.input:focus,
+.list:has([type="search"]:focus) {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+  outline: 2px solid transparent;
   outline-offset: 0;
+}
+
+.input[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+  box-shadow: none;
+}
+
+.list [type="search"]:focus {
+  outline: none;
 }
 
 textarea.input {
@@ -497,8 +511,7 @@ textarea.input {
   gap: 14px;
 }
 
-.list label:has(:focus-visible),
-.list [type="search"]:focus-visible {
+.list label:has(:focus-visible) {
   outline-offset: -3px;
 }
 
@@ -624,6 +637,7 @@ textarea.input {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

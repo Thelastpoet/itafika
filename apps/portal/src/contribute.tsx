@@ -337,10 +337,7 @@ export function ContributeHome({ context }: RouteProps) {
   return (
     <>
       <div className="intro stack">
-        <p>
-          Most transporters we list have no price yet. If you send parcels, or work at a stage or courier office, tell us
-          what it costs. A reviewer checks it, then every shop using Itafika can see it.
-        </p>
+        <p>Sent a parcel? Tell us what you paid.</p>
         <div className="actions">
           <Link className="button button-primary" to="/contribute/rate" navigate={navigate}>
             Add a price
