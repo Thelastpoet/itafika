@@ -68,6 +68,7 @@ To add it to a shop, follow the [integration guide](docs/integration-guide.md).
 | `GET` | `/v1/freshness` | See when each town was last updated |
 | `GET` | `/v1/options` | See who delivers to a town, before you know the weight |
 | `POST` | `/v1/quotes` | Get prices between two places |
+| `GET` | `/v1/prices` | Look at prices without making a quote |
 | `POST` | `/v1/deliveries` | Book a quote and get a tracking ID |
 | `GET` | `/v1/deliveries/{tracking_id}/track` | Get a delivery's status and history |
 | `POST` | `/v1/deliveries/{tracking_id}/events` | Update a delivery's status |

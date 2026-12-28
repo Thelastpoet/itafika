@@ -113,7 +113,8 @@ for its `delivery_point`, so offer it only to a customer who is there.
 | `max_weight_kg` | The heaviest parcel at this price. Missing if no limit is known. |
 | `price_source` | How the price is known: `text`, and when known, `url` and `checked_on` (the day we last checked it). |
 | `not_accepted` | What this transporter refuses to carry. If it is missing, we don't know of anything. |
-| `accepted` | What it says it carries. Anything in neither list is unknown, so ask first. |
+| `accepted` | What it says it carries. |
+| `accepted_with_conditions` | What it carries only if the sender does something first: `package_type` and `condition`. Show the condition. Anything in none of the lists is unknown, so ask first. |
 | `max_size` | The largest parcel, in the transporter's own words. Often missing. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
 
@@ -147,6 +148,8 @@ curl -X POST https://itafika-tuu.pages.dev/v1/deliveries \
   "created_at": "2026-12-22T07:52:36.261Z"
 }
 ```
+
+The `quote` is the one you were shown, with the collection place the customer chose.
 
 Save both of these with the order:
 

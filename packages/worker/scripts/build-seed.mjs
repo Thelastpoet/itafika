@@ -43,9 +43,9 @@ const statements = [
   "DELETE FROM modes;",
   "DELETE FROM zones;",
   "DELETE FROM freshness;",
-  insert("zones", ["id", "name", "type", "town", "county", "lat", "lng", "directions", "phone", "hours", "checked_on"], readCsv("zones.csv")),
+  insert("zones", ["id", "name", "type", "town", "county", "lat", "lng", "directions", "phone", "hours", "directions_checked_on", "phone_checked_on", "hours_checked_on"], readCsv("zones.csv")),
   insert("modes", ["id", "label", "description", "source"], readCsv("modes.csv")),
-  insert("providers", ["id", "name", "type", "reliability_score", "not_accepted", "accepted", "max_size"], readCsv("providers.csv")),
+  insert("providers", ["id", "name", "type", "reliability_score", "not_accepted", "accepted", "accepted_with_conditions", "max_size"], readCsv("providers.csv")),
   insert(
     "rates",
     ["provider_id", "origin_zone_id", "destination_zone_id", "base_cost_kes", "cost_per_kg_kes", "est_time", "max_weight_kg", "collection_type", "drop_off_type", "source", "checked_on"],

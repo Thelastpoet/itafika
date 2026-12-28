@@ -87,7 +87,7 @@ the parcel is picked up. Nothing follows `delivered` or `delivery_cancelled`.
 
 | What | Limit for one internet address |
 |------|--------------------------------|
-| Looking up prices (`/v1/quotes`, `/v1/options`, `/v1/listed-price`) | 120 a minute |
+| Looking up prices (`/v1/quotes`, `/v1/prices`, `/v1/options`, `/v1/listed-price`) | 120 a minute |
 | Sending suggestions, and reporting wrong prices | 20 a minute |
 
 ## What is stored, and for how long

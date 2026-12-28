@@ -68,6 +68,10 @@ describe("summarize", () => {
     expect(summarize(suggest("zones", "update", place), reference, []).changes).toEqual(["Phone: blank → 0722000000"]);
     const posta = { id: "posta", name: "Posta", type: "national_courier", accepted: "documents;fragile" };
     expect(summarize(suggest("providers", "update", posta), reference, []).changes).toEqual(["Takes: blank → documents, fragile"]);
+    const careful = { id: "posta", name: "Posta", type: "national_courier", accepted_with_conditions: "fragile:Pack it well;live_animals:Call first" };
+    expect(summarize(suggest("providers", "update", careful), reference, []).changes).toEqual([
+      "Takes with conditions: blank → fragile: Pack it well. live_animals: Call first",
+    ]);
   });
 
   it("compares with the price each transporter has for that weight", () => {

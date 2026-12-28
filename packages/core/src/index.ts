@@ -1,4 +1,6 @@
 export * from "./types.js";
+export { formatConditions, parseConditions } from "./conditions.js";
+export type { ParcelCondition } from "./conditions.js";
 export { IGNORED_IN_NAMES, nameKey, packageTypeId } from "./names.js";
 export { phoneNumber } from "./phone.js";
 export { estimateCostKes, isLighterBand, priceSource, rateAppliesToWeight } from "./quote.js";

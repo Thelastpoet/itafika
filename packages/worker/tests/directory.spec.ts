@@ -3,7 +3,7 @@ import type { Directory, EmptySearch, PriceReport, Quote, TownDetails, Transport
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { runDailyMaintenance } from "../src/maintenance.js";
-import { approveSubmission, createSubmission, type SubmissionInput } from "../src/moderation.js";
+import { approveSubmission, getSubmissionDetails, createSubmission, type SubmissionInput } from "../src/moderation.js";
 import { reviewer } from "./access.js";
 
 const BASE = "https://api.itafika.dev";
@@ -25,7 +25,7 @@ const quotes = async (more: object): Promise<Quote[]> => {
 /** Sends a suggestion and approves it. */
 async function change(target: SubmissionInput["target"], operation: SubmissionInput["operation"], payload: Record<string, unknown>) {
 	const submission = await createSubmission(env.itafika, { target, operation, payload, source: "test", submitted_by: "Asha" }, NOW);
-	return submission && (await approveSubmission(env.itafika, submission.id, "reviewer", null, NOW));
+	return submission && (await approveSubmission(env.itafika, submission.id, "reviewer", null, NOW, (await getSubmissionDetails(env.itafika, submission.id))?.current_row));
 }
 
 beforeAll(async () => {
@@ -71,7 +71,11 @@ describe("office and door prices on one route (ADR 0041)", () => {
 
 	it("books a door found by town, for that door", async () => {
 		const door = (await quotes({ destination_town: "muranga", include_door_delivery: true })).find((q) => q.delivery_point?.zone_id === "MUR_EST")!;
-		expect((await post("/v1/deliveries", { quote_id: door.quote_id, shop_order_ref: "ORDER-1" })).status).toBe(201);
+		const booked = await post("/v1/deliveries", { quote_id: door.quote_id, shop_order_ref: "ORDER-1" });
+		expect(booked.status).toBe(201);
+		// Everything the customer was shown comes back, such as whose door, the source and the weight limit.
+		expect(((await booked.json()) as { quote: Quote }).quote).toEqual(door);
+		expect(door).toMatchObject({ delivery_point: { name: "Estate" }, price_source: { text: "test" }, max_weight_kg: 20, not_accepted: ["liquids"] });
 		const saved = await env.itafika.prepare("SELECT destination_zone_id AS id FROM quotes WHERE quote_id = ?").bind(door.quote_id).first();
 		expect(saved).toEqual({ id: "MUR_EST" });
 	});
@@ -95,7 +99,7 @@ describe("place details (ADR 0042)", () => {
 
 	it("are kept on the place with the day they were checked, and shown on quotes", async () => {
 		expect(await change("zones", "update", { ...place, phone: "+254 722 000 000", hours: "Mon-Fri 8:00-17:00", directions: "Ground floor" })).toMatchObject({ ok: true });
-		expect(await listed()).toMatchObject({ phone: "0722000000", hours: "Mon-Fri 8:00-17:00", directions: "Ground floor", checked_on: "2026-12-28", coordinates: { lat: -1.28, lng: 36.82 } });
+		expect(await listed()).toMatchObject({ phone: "0722000000", hours: "Mon-Fri 8:00-17:00", directions: "Ground floor", checked_on: { phone: "2026-12-28", hours: "2026-12-28", directions: "2026-12-28" }, coordinates: { lat: -1.28, lng: 36.82 } });
 		const [quote] = await quotes({ destination_town: "muranga" });
 		expect(quote!.drop_off_point).toEqual({ zone_id: "NBO", name: "City office", town: "Nairobi", phone: "0722000000", hours: "Mon-Fri 8:00-17:00", directions: "Ground floor" });
 	});
@@ -105,6 +109,13 @@ describe("place details (ADR 0042)", () => {
 		const zone = await listed();
 		expect(zone.phone).toBe("0722000000");
 		expect(zone).not.toHaveProperty("hours");
+	});
+
+	it("keep the day each one was checked, so a new phone number doesn't make old directions look new", async () => {
+		await env.itafika.prepare("UPDATE zones SET directions_checked_on = '2025-01-01', phone_checked_on = '2025-01-01' WHERE id = 'NBO'").run();
+		await change("zones", "update", { ...place, phone: "0733000000" });
+		expect((await listed()).checked_on).toEqual({ directions: "2025-01-01", phone: "2026-12-28" });
+		await change("zones", "update", { ...place, name: "City office", phone: "0722000000" });
 	});
 
 	it("must have a real phone number", async () => {
@@ -121,6 +132,15 @@ describe("what a transporter takes (ADR 0043)", () => {
 		expect(quote).toMatchObject({ accepted: ["documents"], not_accepted: ["liquids"], max_size: "60 cm on each side" });
 	});
 
+	it("keeps a condition apart from a plain yes, and doesn't leave the transporter out for it", async () => {
+		await change("providers", "update", { ...coach, accepted: "documents;fragile", accepted_with_conditions: "fragile: Pack it in a box ;liquids:Declare them" });
+		const [quote] = await quotes({ destination_town: "muranga", package_type: "Fragile" });
+		expect(quote).toMatchObject({ accepted: ["documents"], accepted_with_conditions: [{ package_type: "fragile", condition: "Pack it in a box" }], not_accepted: ["liquids"] });
+		expect(await change("providers", "update", { ...coach, accepted_with_conditions: "fragile" })).toBeNull();
+		const { body } = await get<TransporterDetails>("/v1/directory/transporters/coach");
+		expect(body.accepted_with_conditions).toHaveLength(1);
+	});
+
 	it("leaves a score alone that a correction doesn't mention", async () => {
 		await env.itafika.prepare("UPDATE providers SET reliability_score = 0.8 WHERE id = 'coach'").run();
 		await change("providers", "update", { ...coach, accepted: "documents" });
@@ -133,9 +153,9 @@ describe("the directory (ADR 0044)", () => {
 	it("lists every town and transporter with how much we have", async () => {
 		const { body } = await get<Directory>("/v1/directory");
 		expect(body.towns).toEqual([
-			{ town: "Lamu", transporters: 0 },
-			{ town: "Murang'a", county: "Murang'a", transporters: 1 },
-			{ town: "Nairobi", county: "Nairobi", transporters: 1 },
+			{ town: "Lamu", transporters: 0, offices: 0 },
+			{ town: "Murang'a", county: "Murang'a", transporters: 1, offices: 1 },
+			{ town: "Nairobi", county: "Nairobi", transporters: 1, offices: 1 },
 		]);
 		expect(body.transporters).toEqual([
 			{ id: "coach", name: "Coach", type: "bus", towns: 2 },
@@ -146,13 +166,37 @@ describe("the directory (ADR 0044)", () => {
 	it("describes a town, however it is written", async () => {
 		const { body } = await get<TownDetails>("/v1/directory/towns/muranga");
 		expect(body).toMatchObject({ town: "Murang'a", transporters: [{ id: "coach", name: "Coach" }], sends_to: [], receives_from: ["Nairobi"] });
-		expect(body.places.map(({ id, transporters }) => [id, transporters])).toEqual([["MUR_EST", ["Coach"]], ["MUR", ["Coach"]]]);
+		expect(body.places.map(({ id, transporters }) => [id, transporters])).toEqual([
+			["MUR_EST", [{ name: "Coach", services: ["door_delivery"] }]],
+			["MUR", [{ name: "Coach", services: ["collection", "door_delivery"] }]],
+		]);
 	});
 
 	it("describes a transporter", async () => {
 		const { body } = await get<TransporterDetails>("/v1/directory/transporters/coach");
 		expect(body).toMatchObject({ name: "Coach", max_weight_kg: 20, not_accepted: ["liquids"] });
-		expect(body.places.map(({ id }) => id)).toEqual(["MUR_EST", "MUR", "NBO"]);
+		expect(body.places.map(({ id, services }) => [id, services])).toEqual([
+			["MUR_EST", ["door_delivery"]],
+			["MUR", ["collection", "door_delivery"]],
+			["NBO", ["drop_off"]],
+		]);
+	});
+
+	it("doesn't call a place an office when a rider only goes there", async () => {
+		await env.itafika.batch([
+			env.itafika.prepare("INSERT INTO zones (id, name, type, town) VALUES ('KAREN', 'Karen', 'residential_area', 'Karen'), ('RONGAI', 'Rongai', 'residential_area', 'Rongai')"),
+			env.itafika.prepare("INSERT INTO providers (id, name, type) VALUES ('rider', 'Rider', 'bus')"),
+			env.itafika.prepare(
+				"INSERT INTO rates (provider_id, origin_zone_id, destination_zone_id, base_cost_kes, cost_per_kg_kes, est_time, collection_type, drop_off_type, source) VALUES ('rider','KAREN','RONGAI',200,0,'today','door_delivery','shop_pickup','test')",
+			),
+		]);
+		const { towns } = (await get<Directory>("/v1/directory")).body;
+		expect(towns.filter(({ town }) => ["Karen", "Rongai"].includes(town))).toEqual([
+			{ town: "Karen", transporters: 1, offices: 0 },
+			{ town: "Rongai", transporters: 1, offices: 0 },
+		]);
+		const { places } = (await get<TransporterDetails>("/v1/directory/transporters/rider")).body;
+		expect(places.map(({ id, services }) => [id, services])).toEqual([["KAREN", ["sender_pickup"]], ["RONGAI", ["door_delivery"]]]);
 	});
 
 	it("gives away no price, and answers 404 for anything unknown", async () => {
@@ -162,6 +206,29 @@ describe("the directory (ADR 0044)", () => {
 		for (const path of ["/towns/atlantis", "/transporters/nobody", "/prices/coach", "/toString/coach"]) {
 			expect((await get(`/v1/directory${path}`)).status, path).toBe(404);
 		}
+	});
+});
+
+describe("looking at prices (ADR 0046)", () => {
+	const look = (query: string) => get<{ prices: object[] }>(`/v1/prices?origin_zone_id=NBO&${query}`);
+	const rows = async () =>
+		await env.itafika.prepare("SELECT (SELECT count(*) FROM quotes) AS quotes, (SELECT total(searches) FROM empty_searches) AS searches").first();
+
+	it("gives the same options as a quote, but saves and counts nothing", async () => {
+		const quoted = await quotes({ destination_town: "muranga", include_door_delivery: true });
+		const before = await rows();
+		const { body } = await look("destination_town=muranga&package_weight_kg=2&include_door_delivery=true");
+		expect(body.prices).toEqual(quoted.map(({ quote_id: _, ...price }) => price));
+		expect(JSON.stringify(body)).not.toContain("provider_id");
+		expect((await look("destination_town=lamu&package_weight_kg=2")).body.prices).toEqual([]);
+		expect(await rows()).toEqual(before);
+	});
+
+	it("needs a place, a town and a weight", async () => {
+		expect((await look("destination_town=muranga")).status).toBe(400);
+		expect((await look("package_weight_kg=2")).status).toBe(400);
+		expect((await look("destination_town=muranga&package_weight_kg=2&include_door_delivery=yes")).status).toBe(400);
+		expect((await look("destination_town=atlantis&package_weight_kg=2")).status).toBe(404);
 	});
 });
 
@@ -202,6 +269,20 @@ describe("reports of a wrong price (ADR 0045)", () => {
 		expect(await report("it smells")).toBe(400);
 		expect((await post(`/v1/quotes/qt_${"0".repeat(24)}/reports`, { reason: "wrong_price" })).status).toBe(404);
 		expect((await post("/v1/quotes/nonsense/reports", { reason: "wrong_price" })).status).toBe(404);
+	});
+
+	it("stay apart for another weight's price, and keep the weight and price first reported", async () => {
+		const at = async (package_weight_kg: number) => {
+			const [quote] = await quotes({ destination_town: "muranga", package_weight_kg });
+			return (await post(`/v1/quotes/${quote!.quote_id}/reports`, { reason: "not_offered" })).status;
+		};
+		expect([await at(2), await at(9), await at(4)]).toEqual([204, 204, 204]);
+		const found = (await reports()).filter(({ reason }) => reason === "not_offered");
+		expect(found.map(({ weight_kg, max_weight_kg, cost_kes, reports: count }) => [weight_kg, max_weight_kg, cost_kes, count])).toEqual([
+			[2, 5, 300, 2],
+			[9, 20, 450, 1],
+		]);
+		await env.itafika.prepare("DELETE FROM price_reports WHERE reason = 'not_offered'").run();
 	});
 
 	it("are closed by a reviewer, and a new report opens again", async () => {

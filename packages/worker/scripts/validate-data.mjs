@@ -13,6 +13,7 @@ const dropOffTypes = new Set(["", "office_drop_off", "shop_pickup"]);
 // Your own lists can use your own ids. The website still asks for ZONE_<TOWN>_<KIND>_<number>.
 const zoneIdRe = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const packageTypesRe = /^[a-z][a-z0-9_]*(;[a-z][a-z0-9_]*)*$/;
+const conditionRe = /^[a-z][a-z0-9_]*\s*:\s*\S/;
 const modeIdRe = /^[a-z][a-z0-9_]*$/;
 const phoneRe = /^0\d{9}$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -101,7 +102,11 @@ for (const [index, row] of zones.entries()) {
   const lng = row.lng === "" ? null : parseNumber(row.lng, `${context} lng`, errors);
   if ((lat === null) !== (lng === null)) errors.push(`${context}: lat and lng must both be set or both be blank`);
   if (row.phone && !phoneRe.test(row.phone)) errors.push(`${context}: invalid phone "${row.phone}" (use ten digits starting with 0)`);
-  if (row.checked_on && !dateRe.test(row.checked_on)) errors.push(`${context}: invalid checked_on "${row.checked_on}", expected YYYY-MM-DD`);
+  for (const field of ["directions_checked_on", "phone_checked_on", "hours_checked_on"]) {
+    if (row[field] && !dateRe.test(row[field])) errors.push(`${context}: invalid ${field} "${row[field]}", expected YYYY-MM-DD`);
+  }
+  // One date for every detail made old ones look new (ADR 0042), so a list that still has it must be split.
+  if (row.checked_on) errors.push(`${context}: use directions_checked_on, phone_checked_on and hours_checked_on instead of checked_on`);
 }
 
 const providerIds = new Set();
@@ -124,9 +129,13 @@ for (const [index, row] of providers.entries()) {
       errors.push(`${context}: invalid ${field} "${row[field]}" (use types like electronics;liquids)`);
     }
   }
-  const refused = new Set(row.not_accepted?.split(";"));
-  const both = row.accepted?.split(";").filter((type) => type && refused.has(type));
-  if (both?.length) errors.push(`${context}: ${both.join(", ")} is both accepted and not_accepted`);
+  const conditions = row.accepted_with_conditions?.split(";") ?? [];
+  if (row.accepted_with_conditions && !conditions.every((part) => conditionRe.test(part.trim()))) {
+    errors.push(`${context}: invalid accepted_with_conditions "${row.accepted_with_conditions}" (use fragile:Pack it in a box;liquids:Declare them)`);
+  }
+  const types = [...(row.not_accepted?.split(";") ?? []), ...(row.accepted?.split(";") ?? []), ...conditions.map((part) => part.split(":")[0].trim())].filter(Boolean);
+  const repeated = types.filter((type, i) => types.indexOf(type) !== i);
+  if (repeated.length) errors.push(`${context}: ${repeated.join(", ")} is in more than one list`);
 }
 
 const rateKeys = new Set();

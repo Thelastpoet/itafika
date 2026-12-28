@@ -13,7 +13,8 @@ fill in a whole form to tell us.
 - A search with no result adds one to a count for its two towns and the reason. It keeps the last
   day it happened.
 - Anyone can report a quote with one of three reasons: wrong price, not offered or wrong place.
-- Reports of the same price for the same reason are counted together.
+- Reports of the same price, weight limit and reason are counted together. Any other price is its own
+  report, so none hides another.
 - Reviewers see both lists. A report changes nothing by itself.
 - Nothing about the person is kept, and both are deleted after a year.
 

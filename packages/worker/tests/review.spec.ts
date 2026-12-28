@@ -88,7 +88,8 @@ describe("reviewing", () => {
 });
 
 describe("removing a listed price", () => {
-	const key = { provider_id: "gone", origin_zone_id: "RM_A", destination_zone_id: "RM_B", collection_type: "office_pickup" };
+	/** The row as the review page has it. */
+	const listed = async (limit: number | null) => (await env.itafika.prepare("SELECT * FROM rates WHERE provider_id = 'gone' AND max_weight_kg IS ?").bind(limit).first())!;
 	const remove = async (body: object, headers?: Record<string, string>) =>
 		SELF.fetch(`${BASE}/review/rates/remove`, { method: "POST", headers: headers ?? (await reviewer()), body: JSON.stringify(body) });
 	const limits = async () =>
@@ -110,23 +111,38 @@ describe("removing a listed price", () => {
 	});
 
 	it("needs a sign-in, the review page, a reason and an exact weight limit", async () => {
-		const body = { ...key, max_weight_kg: 5, note: "They no longer offer it" };
+		const rate = await listed(5);
+		const body = { rate, note: "They no longer offer it" };
 		expect((await remove(body, { origin: BASE })).status).toBe(401);
 		expect((await remove(body, await reviewer("https://evil.example.com"))).status).toBe(403);
 		expect((await remove({ ...body, note: "" })).status).toBe(400);
-		expect((await remove({ ...key, note: "x" })).status).toBe(400);
-		expect((await remove({ ...body, collection_type: undefined })).status).toBe(400);
-		expect((await remove({ ...body, collection_type: "door_delivery" })).status).toBe(404);
-		expect((await remove({ ...body, max_weight_kg: 7 })).status).toBe(404);
+		expect((await remove({ rate: { ...rate, max_weight_kg: undefined }, note: "x" })).status).toBe(400);
+		expect((await remove({ note: "x" })).status).toBe(400);
+		expect((await remove({ ...body, rate: { ...rate, collection_type: undefined } })).status).toBe(400);
+		expect((await remove({ ...body, rate: { ...rate, collection_type: "door_delivery" } })).status).toBe(404);
+		expect((await remove({ ...body, rate: { ...rate, max_weight_kg: 7 } })).status).toBe(404);
 		expect(await limits()).toEqual([null, 5, 10]);
 	});
 
+	it("keeps a price that another reviewer corrected after this one opened it", async () => {
+		const seen = await listed(10);
+		await env.itafika.prepare("UPDATE rates SET base_cost_kes = 320, checked_on = '2026-12-28' WHERE provider_id = 'gone' AND max_weight_kg = 10").run();
+		const res = await remove({ rate: seen, note: "The price is wrong" });
+		expect(res.status).toBe(409);
+		expect(await res.json()).toMatchObject({ error: { code: "rate_changed" } });
+		// The same price checked again is also newer than what the reviewer saw.
+		expect((await remove({ rate: { ...seen, base_cost_kes: 320 }, note: "The price is wrong" })).status).toBe(409);
+		expect(await listed(10)).toMatchObject({ base_cost_kes: 320 });
+		expect(await env.itafika.prepare("SELECT count(*) AS n FROM change_log WHERE operation = 'delete'").first()).toEqual({ n: 0 });
+	});
+
 	it("removes only that weight's price, and logs what it was and who removed it", async () => {
-		expect((await remove({ ...key, max_weight_kg: 5, note: "They no longer offer it" })).status).toBe(200);
+		const five = await listed(5);
+		expect((await remove({ rate: five, note: "They no longer offer it" })).status).toBe(200);
 		expect(await limits()).toEqual([null, 10]);
-		expect((await remove({ ...key, max_weight_kg: null, note: "The price is wrong" })).status).toBe(200);
+		expect((await remove({ rate: await listed(null), note: "The price is wrong" })).status).toBe(200);
 		expect(await limits()).toEqual([10]);
-		expect((await remove({ ...key, max_weight_kg: 5, note: "again" })).status).toBe(404);
+		expect((await remove({ rate: five, note: "again" })).status).toBe(404);
 
 		const res = await SELF.fetch(`${BASE}/review/change-log?target=rates&row_key=${encodeURIComponent("gone|RM_A|RM_B|5|office_pickup")}`, { headers: await reviewer() });
 		const { changes } = (await res.json()) as { changes: object[] };

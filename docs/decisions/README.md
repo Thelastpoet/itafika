@@ -47,9 +47,10 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0040](0040-a-reviewer-can-remove-a-price.md) | A reviewer can remove a price | Accepted |
 | [0041](0041-office-and-door-prices-on-one-route.md) | Office and door prices on one route | Accepted |
 | [0042](0042-how-to-reach-an-office.md) | How to reach an office | Accepted |
-| [0043](0043-accepted-refused-or-unknown.md) | Accepted, refused or unknown | Accepted |
+| [0043](0043-accepted-refused-or-unknown.md) | Accepted, accepted with conditions, refused or unknown | Accepted |
 | [0044](0044-a-directory-without-prices.md) | A directory without prices | Accepted |
 | [0045](0045-learn-from-empty-searches-and-wrong-prices.md) | Learn from empty searches and wrong prices | Accepted |
+| [0046](0046-look-at-prices-without-a-quote.md) | Look at prices without a quote | Accepted |
 
 There is no 0005.
 

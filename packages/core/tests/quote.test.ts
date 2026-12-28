@@ -35,6 +35,11 @@ describe("priceSource", () => {
     expect(priceSource({ source: "It's on their website: https://example.com/a." }).url).toBe("https://example.com/a");
   });
 
+  it("keeps an address that doesn't work as plain text", () => {
+    expect(priceSource({ source: "https://[posta rates" })).toEqual({ text: "https://[posta rates" });
+    expect(priceSource({ source: "http://%zz/rates" })).toEqual({ text: "http://%zz/rates" });
+  });
+
   it("says nothing about a page or a date it doesn't know", () => {
     expect(priceSource({ source: "I called them, December 2026" })).toEqual({ text: "I called them, December 2026" });
   });

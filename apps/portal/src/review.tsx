@@ -13,7 +13,7 @@ import {
   rejectSubmission,
   removeRate,
 } from "./api.js";
-import { formatDate, priceText, routeText, safeLink } from "./format.js";
+import { formatDate, priceText, routeText, safeLink, weightText } from "./format.js";
 import { searchRates, summarize } from "./summary.js";
 import type { ReviewSummary } from "./summary.js";
 import { toReferenceData } from "./types.js";
@@ -133,6 +133,7 @@ function Suggestions({ reference, refreshReference }: { reference: ReferenceData
                 key={submission.id}
                 submission={submission}
                 summary={summary}
+                refreshReference={refreshReference}
                 onDone={async (outcome) => {
                   setDone(`${outcome}: ${summary.title}`);
                   await Promise.all([refresh(), outcome === "Approved" ? refreshReference() : null]);
@@ -187,6 +188,7 @@ function ListedPrices({
           <ListedPrice
             key={[item.rate.provider_id, item.rate.origin_zone_id, item.rate.destination_zone_id, item.rate.max_weight_kg, item.rate.collection_type].join("|")}
             {...item}
+            onChanged={refresh}
             onRemoved={async () => {
               onDone(`Removed: ${item.title}, ${item.lines[0]}`);
               await refresh();
@@ -227,7 +229,7 @@ function Reports({ onDone, onFind }: { onDone: (message: string) => void; onFind
                 <p>{priceText(report.cost_kes, 0)}</p>
               </div>
               <p>
-                {report.transporter}, {report.weight_kg} kg{report.collection_type === "door_delivery" ? ", brought to the door" : ""}
+                {report.transporter}, {report.weight_kg} kg ({weightText(report.max_weight_kg)}){report.collection_type === "door_delivery" ? ", brought to the door" : ""}
               </p>
               <p>
                 From {report.from.name} to {report.to.name}
@@ -285,7 +287,14 @@ function EmptySearches() {
   );
 }
 
-function ListedPrice({ rate, title, price, lines, onRemoved }: ReturnType<typeof searchRates>[number] & { onRemoved: () => Promise<void> }) {
+function ListedPrice({
+  rate,
+  title,
+  price,
+  lines,
+  onRemoved,
+  onChanged,
+}: ReturnType<typeof searchRates>[number] & { onRemoved: () => Promise<void>; onChanged: () => Promise<void> }) {
   const { busy, error, run } = useAction();
   const [removing, setRemoving] = useState(false);
   return (
@@ -312,8 +321,14 @@ function ListedPrice({ rate, title, price, lines, onRemoved }: ReturnType<typeof
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    const { provider_id, origin_zone_id, destination_zone_id, max_weight_kg, collection_type } = rate;
-                    await removeRate({ provider_id, origin_zone_id, destination_zone_id, max_weight_kg, collection_type, note });
+                    try {
+                      await removeRate({ rate: { ...rate }, note });
+                    } catch (error) {
+                      // Someone may have corrected it, so show the price as it is now.
+                      setRemoving(false);
+                      await onChanged();
+                      throw error;
+                    }
                     await onRemoved();
                   })
                 }
@@ -337,10 +352,12 @@ function ListedPrice({ rate, title, price, lines, onRemoved }: ReturnType<typeof
 function Suggestion({
   submission,
   summary,
+  refreshReference,
   onDone,
 }: {
   submission: Submission;
   summary: ReviewSummary;
+  refreshReference: () => Promise<void>;
   onDone: (outcome: "Approved" | "Rejected") => Promise<void>;
 }) {
   const { busy, error, run } = useAction();
@@ -412,7 +429,12 @@ function Suggestion({
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await approveSubmission(submission.id);
+                      try {
+                        await approveSubmission(submission.id, summary.currentRow);
+                      } catch (error) {
+                        await refreshReference();
+                        throw error;
+                      }
                       await onDone("Approved");
                     })
                   }

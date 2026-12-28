@@ -1,4 +1,4 @@
-import { canAdvanceTrackingStatus, IGNORED_IN_NAMES, nameKey } from "@itafika/core";
+import { canAdvanceTrackingStatus, IGNORED_IN_NAMES, nameKey, parseConditions } from "@itafika/core";
 import type {
   ChangeLogEntry,
   Delivery,
@@ -32,7 +32,9 @@ export interface ZoneRow {
   directions: string | null;
   phone: string | null;
   hours: string | null;
-  checked_on: string | null;
+  directions_checked_on: string | null;
+  phone_checked_on: string | null;
+  hours_checked_on: string | null;
 }
 
 interface RateRow {
@@ -62,6 +64,8 @@ export interface ProviderRow {
   /** Package types separated by ";" (ADR 0037). */
   not_accepted: string | null;
   accepted: string | null;
+  /** As `formatConditions()` writes them (ADR 0043). */
+  accepted_with_conditions: string | null;
   max_size: string | null;
 }
 
@@ -69,8 +73,12 @@ export function toProvider(r: ProviderRow): Provider {
   const provider: Provider = { id: r.id, name: r.name, type: r.type };
   if (r.reliability_score !== null) provider.reliability_score = r.reliability_score;
   if (r.not_accepted) provider.not_accepted = r.not_accepted.split(";");
-  // If both lists name a type, believe the refusal.
-  const accepted = r.accepted?.split(";").filter((type) => !provider.not_accepted?.includes(type));
+  // If more than one list names a type, believe the strictest.
+  const conditions = parseConditions(r.accepted_with_conditions ?? "")?.filter(({ package_type }) => !provider.not_accepted?.includes(package_type));
+  if (conditions?.length) provider.accepted_with_conditions = conditions;
+  const accepted = r.accepted
+    ?.split(";")
+    .filter((type) => !provider.not_accepted?.includes(type) && !conditions?.some(({ package_type }) => package_type === type));
   if (accepted?.length) provider.accepted = accepted;
   if (r.max_size) provider.max_size = r.max_size;
   return provider;
@@ -96,6 +104,8 @@ export interface QuoteRow {
   /** The places the customer can choose from, as JSON (ADR 0035). */
   collection_points: string | null;
   drop_off_type: Quote["drop_off_type"] | null;
+  /** The whole quote as JSON. Null for one made before migration 0020. */
+  shown: string | null;
 }
 
 /** SQL for `nameKey()` of a column. */
@@ -110,9 +120,14 @@ export function toZone(r: ZoneRow): Zone {
   const zone: Zone = { id: r.id, name: r.name, type: r.type, town: r.town };
   if (r.county !== null && r.county !== "") zone.county = r.county;
   if (r.lat !== null && r.lng !== null) zone.coordinates = { lat: r.lat, lng: r.lng };
-  for (const detail of ["directions", "phone", "hours", "checked_on"] as const) {
-    if (r[detail] !== null) zone[detail] = r[detail];
+  const checked_on: Zone["checked_on"] = {};
+  for (const detail of ["directions", "phone", "hours"] as const) {
+    if (r[detail] === null) continue;
+    zone[detail] = r[detail];
+    const day = r[`${detail}_checked_on`];
+    if (day !== null) checked_on[detail] = day;
   }
+  if (Object.keys(checked_on).length > 0) zone.checked_on = checked_on;
   return zone;
 }
 
@@ -120,7 +135,15 @@ function toRate(r: RateRow): Rate {
   return { ...r, max_weight_kg: r.max_weight_kg ?? undefined, checked_on: r.checked_on ?? undefined };
 }
 
-function toQuote(r: QuoteRow): Quote {
+/** The quote the shop saw, with the place the customer chose instead of the list to choose from. */
+function toBookedQuote(r: QuoteRow): Quote {
+  if (r.shown === null) return toQuoteFromColumns(r);
+  const { collection_points, ...quote } = JSON.parse(r.shown) as Quote;
+  const chosen = collection_points?.find(({ zone_id }) => zone_id === r.collection_point_zone_id);
+  return chosen ? { ...quote, collection_point: chosen } : quote;
+}
+
+function toQuoteFromColumns(r: QuoteRow): Quote {
   const quote: Quote = {
     quote_id: r.quote_id,
     provider_type: r.provider_type,
@@ -302,6 +325,7 @@ export async function persistQuotes(
         drop_off_zone_id: q.drop_off_point?.zone_id ?? null,
         drop_off_name: q.drop_off_point?.name ?? null,
         drop_off_town: q.drop_off_point?.town ?? null,
+        shown: JSON.stringify(q),
       };
       const columns = Object.keys(row);
       return db
@@ -437,7 +461,7 @@ export async function recordDeliveryBooking(db: D1Database, args: DeliveryBookin
     tracking_id: trackingId,
     update_key: updateKey,
     status: "booking_requested",
-    quote: toQuote(quoteRow),
+    quote: toBookedQuote(quoteRow),
     shop_order_ref: request.shop_order_ref,
     created_at: now,
   };

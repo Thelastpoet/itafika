@@ -1,4 +1,4 @@
-import { phoneNumber } from "@itafika/core";
+import { formatConditions, phoneNumber } from "@itafika/core";
 import type { ListedPrice, ProviderSubmissionRequest, SubmissionCreateRequest, TransporterDetails } from "@itafika/core";
 
 import { KENYA_COUNTIES } from "./constants.js";
@@ -107,29 +107,34 @@ export function zoneDraft(id: string, values: NewZoneValues, source: string, det
 }
 
 /** What a transporter says about each kind of parcel. Blank means we don't know (ADR 0043). */
-export type Carries = Record<string, "" | "accepted" | "not_accepted">;
+export type Carries = Record<string, { answer: "" | "accepted" | "accepted_with_conditions" | "not_accepted"; condition?: string }>;
 
-type ParcelLimits = Pick<TransporterDetails, "accepted" | "not_accepted" | "max_size">;
+type ParcelLimits = Pick<TransporterDetails, "accepted" | "accepted_with_conditions" | "not_accepted" | "max_size">;
 
-export function carriesOf({ accepted = [], not_accepted = [] }: ParcelLimits): Carries {
-  return Object.fromEntries([...accepted.map((type) => [type, "accepted"]), ...not_accepted.map((type) => [type, "not_accepted"])]);
+export function carriesOf({ accepted = [], accepted_with_conditions = [], not_accepted = [] }: ParcelLimits): Carries {
+  return Object.fromEntries<Carries[string]>([
+    ...accepted.map((type) => [type, { answer: "accepted" }] as const),
+    ...accepted_with_conditions.map(({ package_type, condition }) => [package_type, { answer: "accepted_with_conditions", condition }] as const),
+    ...not_accepted.map((type) => [type, { answer: "not_accepted" }] as const),
+  ]);
 }
 
 /** Only the limits that differ from what we list. */
 export function changedLimits(carries: Carries, maxSize: string, listed: ParcelLimits): Record<string, string | null> {
-  const types = (limits: Carries, answer: string) =>
-    Object.keys(limits)
-      .filter((type) => limits[type] === answer)
-      .sort()
-      .join(";") || null;
+  const kinds = (limits: Carries, answer: string) => Object.keys(limits).filter((type) => limits[type]!.answer === answer).sort();
+  const types = (limits: Carries, answer: string) => kinds(limits, answer).join(";") || null;
+  const conditions = (limits: Carries) =>
+    formatConditions(kinds(limits, "accepted_with_conditions").map((type) => ({ package_type: type, condition: limits[type]!.condition ?? "" }))) || null;
   const before = carriesOf(listed);
   const after = {
     accepted: types(carries, "accepted"),
+    accepted_with_conditions: conditions(carries),
     not_accepted: types(carries, "not_accepted"),
     max_size: maxSize.trim() || null,
   };
   const current: Record<string, string | null> = {
     accepted: types(before, "accepted"),
+    accepted_with_conditions: conditions(before),
     not_accepted: types(before, "not_accepted"),
     max_size: listed.max_size ?? null,
   };

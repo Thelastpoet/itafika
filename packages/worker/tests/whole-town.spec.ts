@@ -3,7 +3,7 @@ import type { Quote } from "@itafika/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { bookDelivery } from "../src/delivery-service.js";
-import { approveSubmission, createSubmission } from "../src/moderation.js";
+import { approveSubmission, getSubmissionDetails, createSubmission } from "../src/moderation.js";
 import { listOptions } from "../src/options-service.js";
 import type { AdapterRegistry } from "../src/providers.js";
 import { createQuotes } from "../src/quote-service.js";
@@ -130,7 +130,7 @@ describe("where a price comes from", () => {
 	it("is dated the day a reviewer approves it", async () => {
 		const payload = { provider_id: "sacco", origin_zone_id: "NBO_CBD", destination_zone_id: "muranga-stage", base_cost_kes: 300, cost_per_kg_kes: 0, est_time: "today", max_weight_kg: 10, collection_type: "office_pickup", source: "I work there" };
 		const submission = await createSubmission(env.itafika, { target: "rates", operation: "update", payload, source: "I work there", submitted_by: "Asha" }, NOW);
-		expect(await approveSubmission(env.itafika, submission!.id, "reviewer", null, NOW)).toMatchObject({ ok: true });
+		expect(await approveSubmission(env.itafika, submission!.id, "reviewer", null, NOW, (await getSubmissionDetails(env.itafika, submission!.id))?.current_row)).toMatchObject({ ok: true });
 		const [sacco] = await quotes({ destination_town: "Murang'a" });
 		expect(sacco!.price_source).toEqual({ text: "I work there", checked_on: "2026-12-22" });
 	});
@@ -149,6 +149,9 @@ describe("booking one of several places", () => {
 		expect(body.quote.collection_point).toEqual({ zone_id: "muranga-post", name: "Murang'a Post Office", town: "Murang'a" });
 		const saved = await env.itafika.prepare("SELECT collection_point_zone_id AS id FROM quotes WHERE quote_id = ?").bind(body.quote.quote_id).first();
 		expect(saved).toEqual({ id: "muranga-post" });
+		expect(body.quote.drop_off_point).toMatchObject({ zone_id: "NBO_CBD" });
+		expect(body.quote.price_source).toBeDefined();
+		expect(body.quote).not.toHaveProperty("collection_points"); // the choice is made
 	});
 
 	it("uses the quote's own place when none is sent, and refuses one it doesn't offer", async () => {
@@ -189,7 +192,7 @@ describe("what a transporter refuses to carry", () => {
 			{ target: "providers", operation: "update", payload: { id: "courier", name: "Courier", type: "bus" }, source: "test", submitted_by: "test" },
 			NOW,
 		);
-		expect(await approveSubmission(env.itafika, submission!.id, "reviewer", null, NOW)).toMatchObject({ ok: true });
+		expect(await approveSubmission(env.itafika, submission!.id, "reviewer", null, NOW, (await getSubmissionDetails(env.itafika, submission!.id))?.current_row)).toMatchObject({ ok: true });
 		expect(await names("electronics")).not.toContain("Courier");
 	});
 });

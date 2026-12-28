@@ -7,6 +7,7 @@ export interface ProviderRow {
   type: string;
   not_accepted?: string | null;
   accepted?: string | null;
+  accepted_with_conditions?: string | null;
   max_size?: string | null;
 }
 

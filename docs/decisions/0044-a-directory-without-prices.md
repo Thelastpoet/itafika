@@ -13,6 +13,8 @@ pages for towns and transporters, but the full list of prices isn't public
 
 - `GET /v1/directory` lists the towns and transporters.
 - `GET /v1/directory/towns/{town}` and `GET /v1/directory/transporters/{id}` give the details.
+- Each place says what a transporter does there: drop-off, collection, pickup from the sender or door
+  delivery. Only the first two make it an office.
 - None of them returns a price. A price still needs a route and a weight.
 
 ## Rejected options
@@ -28,4 +30,5 @@ Rejected because reading every town would then copy most of the price list.
 ## Consequences
 
 - Office names, numbers and hours are easy to read in bulk. Companies publish these themselves.
+- We list some prices in only one direction, so an office can be missing one of its services.
 - The website asks search engines to skip towns with only one transporter.

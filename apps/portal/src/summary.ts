@@ -8,6 +8,8 @@ import { findRate } from "./submissions.js";
 import type { ProviderRow, RateRow, ReferenceData, ZoneRow } from "./types.js";
 
 export interface ReviewSummary {
+  /** Exact reference row used to show the proposed changes. */
+  currentRow?: object;
   title: string;
   price: string;
   /** Short facts about the suggestion, one per line. */
@@ -45,20 +47,22 @@ const FIELD_NAMES: Record<string, string> = {
   hours: "Opening hours",
   directions: "How to find it",
   accepted: "Takes",
+  accepted_with_conditions: "Takes with conditions",
   not_accepted: "Refuses",
   max_size: "Largest parcel",
 };
 const fieldName = (field: string) => FIELD_NAMES[field] ?? field.replaceAll("_", " ");
-/** Kinds of parcel are stored as "electronics;liquids". */
-const shown = (value: unknown) => text(value).replaceAll(";", ", ");
+/** Kinds of parcel are stored as "electronics;liquids", or as "fragile:Pack it well" when there is a condition. */
+const shown = (value: unknown, field?: string) =>
+  field === "accepted_with_conditions" ? text(value).replaceAll(/(^|;)(\w+):/g, (_, start, type) => `${start && ". "}${type}: `) : text(value).replaceAll(";", ", ");
 const extras = (payload: Submission["payload"]) =>
   Object.keys(FIELD_NAMES)
     .filter((field) => payload[field])
-    .map((field) => `${FIELD_NAMES[field]}: ${shown(payload[field])}`);
+    .map((field) => `${FIELD_NAMES[field]}: ${shown(payload[field], field)}`);
 
 /** What someone sent, for the ticket on the thank-you page. */
 export const sentRows = (details: Record<string, string | null>, source: string): TicketProps["rows"] => [
-  ...Object.entries(details).map(([field, value]): TicketProps["rows"][number] => [fieldName(field), value === null ? "Removed" : shown(value), field !== "phone"]),
+  ...Object.entries(details).map(([field, value]): TicketProps["rows"][number] => [fieldName(field), value === null ? "Removed" : shown(value, field), field !== "phone"]),
   ["How you know", source, true],
 ];
 
@@ -85,10 +89,11 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
   return {
     ...EMPTY,
     title,
+    currentRow: current,
     lines: [`Correction to a ${kind}`],
     changes: Object.entries(payload)
       .filter(([field, value]) => text(current?.[field]) !== text(value))
-      .map(([field, value]) => `${fieldName(field)}: ${shown(current?.[field]) || "blank"} → ${shown(value) || "blank"}`),
+      .map(([field, value]) => `${fieldName(field)}: ${shown(current?.[field], field) || "blank"} → ${shown(value, field) || "blank"}`),
     problem: current ? null : `We no longer list this ${kind}.`,
   };
 }
@@ -162,6 +167,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
   else if (submission.operation === "update" && !current) problem = "We no longer list a price for this route and weight, so there is nothing to correct.";
 
   return {
+    currentRow: current,
     title: routeText(places(from), places(to)),
     price: priceText(rate.base_cost_kes, rate.cost_per_kg_kes),
     lines: [

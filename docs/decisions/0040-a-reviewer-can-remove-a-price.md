@@ -14,6 +14,7 @@ the database, and the change log missed it.
 - The review page can find a listed price and remove it. The reviewer must choose a reason.
 - It removes one row: one transporter, one route, one weight limit.
 - The change log keeps the old row, the reason and who removed it, as a `delete` with no `after`.
+- The reviewer sends the whole row they saw. If anyone has corrected it since, nothing is removed.
 - Only a reviewer can do it, through `POST /review/rates/remove`.
 
 ## Rejected options

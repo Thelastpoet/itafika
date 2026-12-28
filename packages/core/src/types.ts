@@ -1,3 +1,4 @@
+import type { ParcelCondition } from "./conditions.js";
 import type { components } from "./types.gen.js";
 
 export type ZoneType = components["schemas"]["ZoneType"];
@@ -11,6 +12,7 @@ export type DeliveryOption = components["schemas"]["DeliveryOption"];
 export type Coordinates = components["schemas"]["Coordinates"];
 export type Zone = components["schemas"]["Zone"];
 export type FreshnessEntry = components["schemas"]["FreshnessEntry"];
+export type PlaceServices = components["schemas"]["PlaceServices"];
 export type QuoteRequest = components["schemas"]["QuoteRequest"];
 export type Quote = components["schemas"]["Quote"];
 export type SubmissionTarget = components["schemas"]["SubmissionTarget"];
@@ -57,6 +59,8 @@ export interface Provider {
   not_accepted?: readonly string[];
   /** Package types the provider says it takes. A type in neither list is unknown (ADR 0043). */
   accepted?: readonly string[];
+  /** Package types it takes only if the sender does something first. */
+  accepted_with_conditions?: readonly ParcelCondition[];
   max_size?: string;
 }
 
@@ -76,4 +80,4 @@ export interface Rate {
   checked_on?: string;
 }
 
-export type QuoteOption = Omit<Quote, "quote_id">;
+export type QuoteOption = components["schemas"]["Price"];

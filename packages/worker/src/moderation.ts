@@ -1,3 +1,4 @@
+import { formatConditions, parseConditions } from "@itafika/core";
 import type {
   RateRemovalRequest,
   Submission,
@@ -28,6 +29,7 @@ interface TargetRules {
 }
 
 const SOURCE_MAX_LENGTH = 500;
+const CONDITIONS_MAX_LENGTH = 1000;
 const SLUG_ID_RE = /^[a-z][a-z0-9_]*$/;
 const ZONE_ID_RE = /^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2,6}$/;
 const ZONE_TYPES = new Set<unknown>(["cbd_hub", "stage", "residential_area"]);
@@ -63,7 +65,12 @@ function parsePackageTypes(value: unknown): string | null {
   return types !== null && PACKAGE_TYPES_RE.test(types) ? types : null;
 }
 
-/** What someone needs before they go to a place (ADR 0042). */
+function parseConditionList(value: unknown): string | null {
+  const conditions = parseConditions(parseText(value, CONDITIONS_MAX_LENGTH) ?? "");
+  return conditions && formatConditions(conditions);
+}
+
+/** What someone needs before they go to a place, each with the day it was checked (ADR 0042). */
 const PLACE_DETAILS = ["directions", "phone", "hours"];
 
 function isWholeKes(value: unknown): value is number {
@@ -148,6 +155,7 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       const limits = parseOptional(p, {
         not_accepted: parsePackageTypes,
         accepted: parsePackageTypes,
+        accepted_with_conditions: parseConditionList,
         max_size: (value) => parseText(value),
       });
       return limits && { id, name, type, ...(reliability_score !== undefined && { reliability_score }), ...limits };
@@ -284,7 +292,7 @@ export async function getSubmissionDetails(db: D1Database, id: string): Promise<
 
 export type ReviewResult =
   | { ok: true; submission: Submission }
-  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" | "row_exists" | "row_missing" };
+  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" | "row_exists" | "row_missing" | "row_changed" };
 
 // True only inside the batch that approved the submission: approved, not yet logged.
 // If two reviewers act together, the second batch matches nothing.
@@ -332,6 +340,7 @@ export async function approveSubmission(
   reviewer: string,
   reviewNote: string | null,
   now: string,
+  expected?: Payload | null,
 ): Promise<ReviewResult> {
   const submission = await getSubmission(db, id);
   if (!submission) return { ok: false, reason: "not_found" };
@@ -340,23 +349,35 @@ export async function approveSubmission(
   const { target, operation } = submission;
   const suggested = TARGETS[target].parse(submission.payload, operation);
   if (suggested === null) return { ok: false, reason: "invalid_payload" };
-  // Approving a price or a place's details is checking them (ADR 0039, ADR 0042).
-  const isChecked = target === "rates" || (target === "zones" && PLACE_DETAILS.some((detail) => suggested[detail]));
-  const row: ReferenceRow = isChecked ? { ...suggested, checked_on: now.slice(0, 10) } : suggested;
+  // Approving a price or a place's details is checking them, but only those sent (ADR 0039, ADR 0042).
+  const today = now.slice(0, 10);
+  const row: ReferenceRow = { ...suggested };
+  if (target === "rates") row.checked_on = today;
+  if (target === "zones") {
+    for (const detail of PLACE_DETAILS) if (detail in suggested) row[`${detail}_checked_on`] = suggested[detail] === null ? null : today;
+  }
 
   const currentRow = await loadRow(db, target, row);
   if (operation === "create" && currentRow) return { ok: false, reason: "row_exists" };
   if (operation === "update" && !currentRow) return { ok: false, reason: "row_missing" };
   if (!(await referencesExist(db, target, row))) return { ok: false, reason: "invalid_payload" };
 
+  // Use database column names only. Check the same snapshot again inside the
+  // batch so an intervening edit cannot approve, write or log a stale suggestion.
+  const snapshot = currentRow as ReferenceRow | null;
+  const columns = Object.keys(snapshot ?? {});
+  if (snapshot && (!expected || columns.some((key) => expected[key] !== snapshot[key]))) {
+    return { ok: false, reason: "row_changed" };
+  }
+  const guard = snapshot ? ` AND EXISTS (SELECT 1 FROM ${target} WHERE ${matches(columns)})` : "";
   const rowKey = rowKeyOf(target, row);
   try {
     const [approved] = await db.batch([
       db
         .prepare(
-          "UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+          "UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'" + guard,
         )
-        .bind(reviewer, now, reviewNote, id),
+        .bind(reviewer, now, reviewNote, id, ...Object.values(snapshot ?? {})),
       writeRow(db, submission, row),
       ...markTownReviewed(db, submission, row, now),
       db
@@ -378,7 +399,10 @@ export async function approveSubmission(
           id,
         ),
     ]);
-    if (approved.meta.changes === 0) return { ok: false, reason: "already_reviewed" };
+    if (approved.meta.changes === 0) {
+      const pending = (await getSubmission(db, id))?.status === "pending";
+      return { ok: false, reason: pending ? "row_changed" : "already_reviewed" };
+    }
   } catch (error) {
     // Another submission created the same row, or removed one this row points at, after the checks above.
     if (error instanceof Error && /UNIQUE constraint/i.test(error.message)) return { ok: false, reason: "row_exists" };
@@ -389,29 +413,33 @@ export async function approveSubmission(
   return { ok: true, submission: (await getSubmission(db, id))! };
 }
 
-/** Removes one listed price and keeps it in the change log. Returns null if it isn't listed (ADR 0040). */
+/**
+ * Removes one listed price and keeps it in the change log (ADR 0040). `rate` is the row the reviewer
+ * saw. If another reviewer has corrected it since, it stays.
+ */
 export async function removeRate(
   db: D1Database,
-  { note, ...key }: RateRemovalRequest,
+  { rate, note }: RateRemovalRequest,
   reviewer: string,
   now: string,
-): Promise<Payload | null> {
-  const { keyColumns } = TARGETS.rates;
-  const values = keyColumns.map((column) => (key as ReferenceRow)[column]);
-  const current = await loadRow(db, "rates", key);
-  if (!current) return null;
+): Promise<{ ok: true; removed: Payload } | { ok: false; reason: "not_found" | "rate_changed" }> {
+  const current = (await loadRow(db, "rates", rate as ReferenceRow)) as ReferenceRow | null;
+  if (!current) return { ok: false, reason: "not_found" };
+  const columns = Object.keys(current);
+  if (columns.some((column) => rate[column] !== current[column])) return { ok: false, reason: "rate_changed" };
 
-  // Both check for the row, so of two reviewers acting together only one removes and logs it.
+  // Both statements look for the whole row, so a change made since the check above also stops them.
+  const values = columns.map((column) => current[column]);
   const [logged] = await db.batch([
     db
       .prepare(
         `INSERT INTO change_log (target, operation, row_key, before, after, source, changed_by, submission_id, changed_at)
-         SELECT 'rates', 'delete', ?, ?, NULL, ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM rates WHERE ${matches(keyColumns)})`,
+         SELECT 'rates', 'delete', ?, ?, NULL, ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM rates WHERE ${matches(columns)})`,
       )
-      .bind(rowKeyOf("rates", key), JSON.stringify(current), note, reviewer, now, ...values),
-    db.prepare(`DELETE FROM rates WHERE ${matches(keyColumns)}`).bind(...values),
+      .bind(rowKeyOf("rates", current), JSON.stringify(current), note, reviewer, now, ...values),
+    db.prepare(`DELETE FROM rates WHERE ${matches(columns)}`).bind(...values),
   ]);
-  return logged!.meta.changes > 0 ? current : null;
+  return logged!.meta.changes > 0 ? { ok: true, removed: current } : { ok: false, reason: "rate_changed" };
 }
 
 export async function rejectSubmission(

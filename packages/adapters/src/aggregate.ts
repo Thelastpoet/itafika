@@ -66,6 +66,7 @@ function toOption({ info }: LogisticsProviderInterface, quote: ProviderQuote): A
   if (reliability !== undefined) option.reliability_score = reliability;
   if (info.not_accepted?.length) option.not_accepted = [...info.not_accepted];
   if (info.accepted?.length) option.accepted = [...info.accepted];
+  if (info.accepted_with_conditions?.length) option.accepted_with_conditions = [...info.accepted_with_conditions];
   if (info.max_size !== undefined) option.max_size = info.max_size;
   if (quote.drop_off_type !== undefined) option.drop_off_type = quote.drop_off_type;
   if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;

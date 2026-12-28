@@ -130,6 +130,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look at prices without making a quote
+         * @description The same options as `POST /v1/quotes`, for pages that only show prices. Nothing is
+         *     saved, so these can't be booked or reported (ADR 0046).
+         */
+        get: operations["listPrices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/deliveries": {
         parameters: {
             query?: never;
@@ -419,7 +440,8 @@ export interface paths {
         /**
          * Remove one listed price
          * @description Removes the price for one weight limit of a route, and keeps the old row in the change
-         *     log (ADR 0040). Quotes already given stay valid until they expire.
+         *     log (ADR 0040). It must still be the price the reviewer saw. Quotes already given stay
+         *     valid until they expire.
          */
         post: operations["removeRate"];
         delete?: never;
@@ -701,11 +723,15 @@ export interface components {
             directions?: components["schemas"]["Directions"];
             phone?: components["schemas"]["Phone"];
             hours?: components["schemas"]["Hours"];
-            /**
-             * Format: date
-             * @description The day the directions, phone or hours were last checked. Absent when unknown (ADR 0042).
-             */
-            checked_on?: string;
+            /** @description The day each detail was last checked. A detail with no known day is absent (ADR 0042). */
+            checked_on?: {
+                /** Format: date */
+                directions?: string;
+                /** Format: date */
+                phone?: string;
+                /** Format: date */
+                hours?: string;
+            };
         };
         /** @description How to find the place, e.g. "Ground floor, opposite the bus park". Absent when unknown (ADR 0042). */
         Directions: string;
@@ -749,9 +775,11 @@ export interface components {
              */
             include_door_delivery?: boolean;
         };
-        Quote: {
+        Quote: components["schemas"]["Price"] & {
             /** @description Opaque ID used to book this quote via POST /v1/deliveries. */
             quote_id: string;
+        };
+        Price: {
             provider_type: components["schemas"]["ProviderType"];
             /** @description Human-readable provider name shown to the customer. */
             provider_name: string;
@@ -776,13 +804,14 @@ export interface components {
             /**
              * @description Every place in the town where the customer can collect at this price, for
              *     `office_pickup`. Send the `zone_id` they choose as `collection_zone_id` when you
-             *     book. Without one, it is `collection_point` (ADR 0035).
+             *     book. Without one, it is `collection_point` (ADR 0035). Absent once it is booked.
              */
             collection_points?: components["schemas"]["CollectionPoint"][];
             /** @description The place this price delivers to, for `door_delivery` (ADR 0041). */
             delivery_point?: components["schemas"]["CollectionPoint"];
             not_accepted?: components["schemas"]["NotAccepted"];
             accepted?: components["schemas"]["Accepted"];
+            accepted_with_conditions?: components["schemas"]["AcceptedWithConditions"];
             max_size?: components["schemas"]["MaxSize"];
             /** @description The heaviest parcel at this price. Absent when no limit is known (ADR 0039). */
             max_weight_kg?: number;
@@ -800,10 +829,19 @@ export interface components {
          */
         NotAccepted: string[];
         /**
-         * @description Package types this provider says it takes. A type in neither list is unknown, so ask
-         *     first (ADR 0043).
+         * @description Package types this provider takes without conditions. A type in none of the lists is
+         *     unknown, so ask first (ADR 0043).
          */
         Accepted: string[];
+        /**
+         * @description Package types this provider takes only if the sender does something first (ADR 0043).
+         *     They are not left out of quotes, so show the condition.
+         */
+        AcceptedWithConditions: {
+            package_type: string;
+            /** @description What the sender must do, e.g. "Get written approval first". */
+            condition: string;
+        }[];
         /** @description The largest parcel, in the provider's own words. Absent when unknown (ADR 0043). */
         MaxSize: string;
         /**
@@ -904,18 +942,23 @@ export interface components {
             } | null;
         };
         ModeratorReviewRequest: {
+            /** @description For updates, send the complete row the reviewer saw from /review/data or the submission details. Missing or stale snapshots return 409. Omit for creates. */
+            current_row?: {
+                [key: string]: unknown;
+            };
             note?: string;
         };
         ModeratorRejectRequest: {
             note: string;
         };
         RateRemovalRequest: {
-            provider_id: string;
-            origin_zone_id: string;
-            destination_zone_id: string;
-            /** @description The weight limit of the price to remove. Null means the price with no limit. */
-            max_weight_kg: number | null;
-            collection_type: components["schemas"]["CollectionType"];
+            /**
+             * @description The whole row, exactly as `/review/data` gave it. If any part of it has changed
+             *     since, nothing is removed.
+             */
+            rate: {
+                [key: string]: unknown;
+            };
             /** @description Why the price is removed. */
             note: string;
         };
@@ -1008,6 +1051,8 @@ export interface components {
                 county?: string;
                 /** @description How many have a price from or to the town. */
                 transporters: number;
+                /** @description Places where someone can send or collect a parcel. Zero if it is only delivered to the door. */
+                offices: number;
             }[];
             /** @description Those with the most towns first. */
             transporters: {
@@ -1022,8 +1067,11 @@ export interface components {
             town: string;
             county?: string;
             places: (components["schemas"]["Zone"] & {
-                /** @description The names of those with a price from or to this place. */
-                transporters: string[];
+                /** @description Those with a price from or to this place. */
+                transporters: {
+                    name: string;
+                    services: components["schemas"]["PlaceServices"];
+                }[];
             })[];
             transporters: components["schemas"]["NamedTransporter"][];
             /** @description Towns with a price from here. The other direction can differ. */
@@ -1036,11 +1084,24 @@ export interface components {
             type: components["schemas"]["ProviderType"];
             not_accepted?: components["schemas"]["NotAccepted"];
             accepted?: components["schemas"]["Accepted"];
+            accepted_with_conditions?: components["schemas"]["AcceptedWithConditions"];
             max_size?: components["schemas"]["MaxSize"];
             /** @description The heaviest parcel on any of its routes. Absent when a route has no known limit. */
             max_weight_kg?: number;
-            places: components["schemas"]["Zone"][];
+            places: (components["schemas"]["Zone"] & {
+                services: components["schemas"]["PlaceServices"];
+            })[];
         };
+        /**
+         * @description What a transporter does at a place, from the prices we list (ADR 0044). Only `drop_off`
+         *     and `collection` mean there is an office or stage to go to.
+         *
+         *     - `drop_off`: the sender takes the parcel there.
+         *     - `collection`: the receiver collects it there.
+         *     - `sender_pickup`: the transporter fetches parcels from senders there.
+         *     - `door_delivery`: the transporter brings parcels to doors there.
+         */
+        PlaceServices: ("drop_off" | "collection" | "sender_pickup" | "door_delivery")[];
         NamedTransporter: {
             id: string;
             name: string;
@@ -1054,8 +1115,11 @@ export interface components {
             to: components["schemas"]["NamedPlace"];
             collection_type: components["schemas"]["CollectionType"];
             reason: components["schemas"]["PriceReportReason"];
+            /** @description The weight in the first report of this price. */
             weight_kg: number;
-            /** @description The price that was shown the last time it was reported. */
+            /** @description The weight limit of the price. Null means no limit. */
+            max_weight_kg: number | null;
+            /** @description The price that was shown. Another price or weight limit is another report. */
             cost_kes: number;
             reports: number;
             /** Format: date-time */
@@ -1558,6 +1622,39 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            429: components["responses"]["TooManyLookups"];
+        };
+    };
+    listPrices: {
+        parameters: {
+            query: {
+                origin_zone_id: string;
+                destination_town: string;
+                package_weight_kg: number;
+                /** @description Also return door deliveries inside the town (ADR 0041). */
+                include_door_delivery?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every option into the town, cheapest first. Empty if nobody serves it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        origin_zone_id: string;
+                        destination_town: string;
+                        prices: components["schemas"]["Price"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyLookups"];
         };
     };
@@ -2177,6 +2274,15 @@ export interface operations {
             };
             /** @description This price is not listed. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The price changed after the reviewer opened it (`rate_changed`). Nothing is removed. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -107,8 +107,8 @@ export function listSubmissions(status: SubmissionStatus): Promise<{ submissions
   return fetchJson<{ submissions: Submission[] }>(`/review/submissions?status=${status}&limit=${LIST_LIMIT}`, { redirect: "manual" });
 }
 
-export function approveSubmission(id: string): Promise<Submission> {
-  return review(`submissions/${encodeURIComponent(id)}/approve`);
+export function approveSubmission(id: string, currentRow?: object): Promise<Submission> {
+  return review(`submissions/${encodeURIComponent(id)}/approve`, { current_row: currentRow });
 }
 
 export function rejectSubmission(id: string, note: string): Promise<Submission> {

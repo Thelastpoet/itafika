@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import type { ListedNames, ListedPrice, SubmissionCreateRequest, TransporterDetails } from "@itafika/core";
 
@@ -753,6 +753,7 @@ const PARCEL_TYPES = ["electronics", "liquids", "perishables", "fragile", "docum
 
 const CARRIES_OPTIONS: Option[] = [
   { value: "accepted", label: "They take it" },
+  { value: "accepted_with_conditions", label: "They take it with conditions" },
   { value: "not_accepted", label: "They refuse it" },
   { value: "", label: "Not sure" },
 ];
@@ -778,6 +779,9 @@ function ProviderForm({ context, names }: { context: PortalContext; names: Liste
       ...sendErrors(context, source),
     };
     if (provider && Object.keys(limits).length === 0) found.max_size = NOTHING_CHANGED;
+    for (const [type, { answer, condition }] of Object.entries(carries)) {
+      if (answer === "accepted_with_conditions" && !condition?.trim()) found[`${type}_condition`] = "Say what the sender must do.";
+    }
     setErrors(found);
     if (hasErrors(found)) return;
     void send(
@@ -822,16 +826,27 @@ function ProviderForm({ context, names }: { context: PortalContext; names: Liste
           <Banner>Loading…</Banner>
         ) : (
           <>
-            {PARCEL_TYPES.map((type) => (
-              <ChoiceField
-                key={type}
-                label={type[0]!.toUpperCase() + type.slice(1)}
-                name={type}
-                options={CARRIES_OPTIONS}
-                value={carries[type] ?? ""}
-                onChange={(answer) => setEdits({ ...edits, carries: { ...edits.carries, [type]: answer as Carries[string] } })}
-              />
-            ))}
+            {PARCEL_TYPES.map((type) => {
+              const label = type[0]!.toUpperCase() + type.slice(1);
+              const said = carries[type] ?? { answer: "" };
+              const say = (change: Partial<Carries[string]>) => setEdits({ ...edits, carries: { ...edits.carries, [type]: { ...said, ...change } } });
+              return (
+                <Fragment key={type}>
+                  <ChoiceField label={label} name={type} options={CARRIES_OPTIONS} value={said.answer} onChange={(answer) => say({ answer: answer as Carries[string]["answer"] })} />
+                  {said.answer === "accepted_with_conditions" ? (
+                    <TextField
+                      label={`${label}: what must the sender do?`}
+                      name={`${type}_condition`}
+                      hint="For example: pack it in a box and declare it."
+                      maxLength={150}
+                      value={said.condition ?? ""}
+                      onChange={(event) => say({ condition: event.target.value })}
+                      error={errors[`${type}_condition`]}
+                    />
+                  ) : null}
+                </Fragment>
+              );
+            })}
             <TextField
               label="Largest parcel (optional)"
               name="max_size"

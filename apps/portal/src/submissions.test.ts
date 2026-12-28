@@ -43,13 +43,21 @@ describe("corrections", () => {
   });
 
   it("move a kind of parcel between taken, refused and unknown", () => {
-    const listed = { accepted: ["documents"], not_accepted: ["liquids", "live_animals"] };
+    const listed = {
+      accepted: ["documents"],
+      accepted_with_conditions: [{ package_type: "fragile", condition: "Pack it well" }],
+      not_accepted: ["liquids", "live_animals"],
+    };
     const same = carriesOf(listed);
     expect(changedLimits(same, "", listed)).toEqual({});
-    expect(changedLimits({ ...same, documents: "", liquids: "accepted" }, "60 cm", listed)).toEqual({
+    expect(changedLimits({ ...same, documents: { answer: "" }, liquids: { answer: "accepted" } }, "60 cm", listed)).toEqual({
       accepted: "liquids",
       not_accepted: "live_animals",
       max_size: "60 cm",
+    });
+    expect(changedLimits({ ...same, liquids: { answer: "accepted_with_conditions", condition: " Declare them " } }, "", listed)).toEqual({
+      accepted_with_conditions: "fragile:Pack it well;liquids:Declare them",
+      not_accepted: "live_animals",
     });
   });
 });
