@@ -1,3 +1,5 @@
+import { phoneNumber } from "@itafika/core";
+
 export type FieldErrors<T extends string> = Partial<Record<T, string>>;
 
 /** The weight choice for a price with no limit. Blank means nothing was chosen. */
@@ -53,6 +55,13 @@ export function buildZoneId(town: string, type: string, number: string): string 
   return `ZONE_${townCode}_${segment}_${number}`;
 }
 
+/** What helps someone who is going to a place. All optional. */
+export interface PlaceDetailValues {
+  phone: string;
+  hours: string;
+  directions: string;
+}
+
 export interface NewProviderValues {
   name: string;
   type: string;
@@ -65,6 +74,10 @@ export interface NewZoneValues {
   county: string;
   lat: string;
   lng: string;
+}
+
+export function validatePlaceDetails(values: PlaceDetailValues): FieldErrors<keyof PlaceDetailValues> {
+  return nonEmpty(values.phone) && phoneNumber(values.phone) === null ? { phone: "Enter ten digits, such as 0722 000 000." } : {};
 }
 
 /** Validate the inline "add a new provider" mini-form (id is generated, not typed). */

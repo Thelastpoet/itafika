@@ -1,5 +1,6 @@
 export * from "./types.js";
 export { IGNORED_IN_NAMES, nameKey, packageTypeId } from "./names.js";
+export { phoneNumber } from "./phone.js";
 export { estimateCostKes, isLighterBand, priceSource, rateAppliesToWeight } from "./quote.js";
 export {
   PHYSICAL_TRACKING_STATUSES,

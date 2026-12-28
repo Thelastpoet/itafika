@@ -34,6 +34,12 @@ export type ProviderBookingEventRequest = components["schemas"]["ProviderBooking
 export type ReferenceExport = components["schemas"]["ReferenceExport"];
 export type ListedNames = components["schemas"]["ListedNames"];
 export type ListedPrice = components["schemas"]["ListedPrice"];
+export type Directory = components["schemas"]["Directory"];
+export type TownDetails = components["schemas"]["TownDetails"];
+export type TransporterDetails = components["schemas"]["TransporterDetails"];
+export type PriceReport = components["schemas"]["PriceReport"];
+export type PriceReportReason = components["schemas"]["PriceReportReason"];
+export type EmptySearch = components["schemas"]["EmptySearch"];
 export type DeliveryRequest = components["schemas"]["DeliveryRequest"];
 export type Delivery = components["schemas"]["Delivery"];
 export type TrackingStatus = components["schemas"]["TrackingStatus"];
@@ -49,6 +55,9 @@ export interface Provider {
   reliability_score?: number;
   /** Package types the provider refuses (ADR 0037). */
   not_accepted?: readonly string[];
+  /** Package types the provider says it takes. A type in neither list is unknown (ADR 0043). */
+  accepted?: readonly string[];
+  max_size?: string;
 }
 
 export interface Rate {

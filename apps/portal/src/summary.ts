@@ -1,4 +1,5 @@
 import type { Submission } from "@itafika/core";
+import type { TicketProps } from "./ticket.js";
 
 import { matchesSearch } from "./choices.js";
 import { ZONE_TYPE_OPTIONS } from "./constants.js";
@@ -25,7 +26,6 @@ const RATE_FIELDS: Array<[label: string, show: (rate: RateRow) => string]> = [
   ["Price", (rate) => priceText(rate.base_cost_kes, rate.cost_per_kg_kes)],
   ["Time", (rate) => rate.est_time],
   ["Sending", (rate) => (rate.drop_off_type === "shop_pickup" ? "fetched from the sender" : "taken to the office")],
-  ["Collection", (rate) => collectionText(rate)],
 ];
 
 /** What approving would change. Anything the suggestion leaves out stays as it is. */
@@ -40,6 +40,28 @@ function collectionText(rate: RateRow): string {
 
 const EMPTY: ReviewSummary = { title: "", price: "", lines: [], changes: [], others: [], problem: null };
 
+const FIELD_NAMES: Record<string, string> = {
+  phone: "Phone",
+  hours: "Opening hours",
+  directions: "How to find it",
+  accepted: "Takes",
+  not_accepted: "Refuses",
+  max_size: "Largest parcel",
+};
+const fieldName = (field: string) => FIELD_NAMES[field] ?? field.replaceAll("_", " ");
+/** Kinds of parcel are stored as "electronics;liquids". */
+const shown = (value: unknown) => text(value).replaceAll(";", ", ");
+const extras = (payload: Submission["payload"]) =>
+  Object.keys(FIELD_NAMES)
+    .filter((field) => payload[field])
+    .map((field) => `${FIELD_NAMES[field]}: ${shown(payload[field])}`);
+
+/** What someone sent, for the ticket on the thank-you page. */
+export const sentRows = (details: Record<string, string | null>, source: string): TicketProps["rows"] => [
+  ...Object.entries(details).map(([field, value]): TicketProps["rows"][number] => [fieldName(field), value === null ? "Removed" : shown(value), field !== "phone"]),
+  ["How you know", source, true],
+];
+
 /** Everything a reviewer needs to decide, in plain words. `waiting` finds new places sent along with a price. */
 export function summarize(submission: Submission, reference: ReferenceData, waiting: readonly Submission[]): ReviewSummary {
   const { target, operation, payload } = submission;
@@ -53,8 +75,8 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
   const placeType = ZONE_TYPE_OPTIONS.find(({ value }) => value === payload.type)?.label.toLowerCase() ?? "place";
   const transport = reference.modes.find(({ id }) => id === payload.type)?.label ?? text(payload.type);
   const lines = {
-    zones: [`New ${placeType} in ${text(payload.town)}, ${text(payload.county)} county`],
-    providers: [`New transporter (${transport})`],
+    zones: [`New ${placeType} in ${text(payload.town)}, ${text(payload.county)} county`, ...extras(payload)],
+    providers: [`New transporter (${transport})`, ...extras(payload)],
     modes: ["New transport type", text(payload.description)],
   }[target].filter(Boolean);
   if (operation === "create") {
@@ -66,7 +88,7 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
     lines: [`Correction to a ${kind}`],
     changes: Object.entries(payload)
       .filter(([field, value]) => text(current?.[field]) !== text(value))
-      .map(([field, value]) => `${field.replaceAll("_", " ")}: ${text(current?.[field]) || "blank"} → ${text(value) || "blank"}`),
+      .map(([field, value]) => `${fieldName(field)}: ${shown(current?.[field]) || "blank"} → ${shown(value) || "blank"}`),
     problem: current ? null : `We no longer list this ${kind}.`,
   };
 }
@@ -128,6 +150,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
           other.provider_id === row.provider_id &&
           other.origin_zone_id === row.origin_zone_id &&
           other.destination_zone_id === row.destination_zone_id &&
+          other.collection_type === row.collection_type &&
           (other.max_weight_kg ?? Infinity) < (row.max_weight_kg ?? Infinity),
       ),
   );
@@ -156,7 +179,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
         const name = reference.providers.find((provider) => provider.id === row.provider_id)?.name ?? row.provider_id;
         // The same transporter can serve two places in one town.
         const where = row.provider_id === rate.provider_id ? ` to ${zoneName(reference, row.destination_zone_id)}` : "";
-        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)} (${weightText(row.max_weight_kg)})`;
+        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)} (${weightText(row.max_weight_kg)}${row.collection_type === "door_delivery" ? ", to the door" : ""})`;
       }))],
     problem,
   };

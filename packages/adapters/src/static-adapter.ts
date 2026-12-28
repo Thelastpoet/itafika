@@ -11,10 +11,13 @@ import type {
   StaticAdapterOptions,
 } from "./types.js";
 
-/** Keeps the lightest weight band of each route, so a parcel never gets a heavier band's price (ADR 0034). */
+/**
+ * Keeps the lightest weight band of each route, so a parcel never gets a heavier band's price
+ * (ADR 0034). Office and door prices are separate, so one never hides the other (ADR 0041).
+ */
 function lightestBands(rates: readonly Rate[]): Rate[] {
   const isSameRoute = (a: Rate, b: Rate) =>
-    a.origin_zone_id === b.origin_zone_id && a.destination_zone_id === b.destination_zone_id;
+    a.origin_zone_id === b.origin_zone_id && a.destination_zone_id === b.destination_zone_id && a.collection_type === b.collection_type;
   return rates.filter((rate) => !rates.some((other) => isSameRoute(rate, other) && isLighterBand(other, rate)));
 }
 
@@ -32,7 +35,8 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
   #collectionPoint(zoneId: string): CollectionPoint {
     const zone = this.#zonesById.get(zoneId);
     if (!zone) return { zone_id: zoneId, name: zoneId };
-    return { zone_id: zone.id, name: zone.name, town: zone.town };
+    const { id, name, town, directions, phone, hours } = zone;
+    return { zone_id: id, name, town, ...(directions && { directions }), ...(phone && { phone }), ...(hours && { hours }) };
   }
 
   /**
@@ -46,10 +50,13 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
     return town !== undefined && this.#zonesById.get(rate.origin_zone_id)?.town === town;
   }
 
-  /** The customer can collect anywhere in their town, but a door delivery is to one place (ADR 0035). */
-  #reaches(rate: Rate, { destination_zone_id, destination_town }: QuoteRequest): boolean {
+  /**
+   * The customer can collect anywhere in their town, but a door delivery is to one place (ADR 0035).
+   * A shop that sends only a town can ask to see every door delivery in it (ADR 0041).
+   */
+  #reaches(rate: Rate, { destination_zone_id, destination_town, include_door_delivery }: QuoteRequest): boolean {
     if (rate.destination_zone_id === destination_zone_id) return true;
-    if (rate.collection_type === "door_delivery") return false;
+    if (rate.collection_type === "door_delivery" && (destination_zone_id !== undefined || !include_door_delivery)) return false;
     const town = destination_town ?? (destination_zone_id && this.#zonesById.get(destination_zone_id)?.town);
     return town !== undefined && this.#zonesById.get(rate.destination_zone_id)?.town === town;
   }
@@ -72,10 +79,11 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
       if (cost < (cheapest.get(key)?.cost ?? Infinity)) cheapest.set(key, { rate, cost });
     }
 
-    // Places with the same terms are one option with several places to collect from.
+    // Places with the same terms are one option with several places to collect from. Each door is its own.
     const options = new Map<string, ProviderQuote>();
     for (const { rate, cost } of cheapest.values()) {
-      const key = JSON.stringify([rate.collection_type, rate.drop_off_type, rate.origin_zone_id, cost, rate.est_time]);
+      const door = rate.collection_type === "door_delivery" ? rate.destination_zone_id : null;
+      const key = JSON.stringify([door, rate.drop_off_type, rate.origin_zone_id, cost, rate.est_time]);
       const option = options.get(key) ?? this.#toQuote(rate, cost);
       options.set(key, option);
       // One option can cover several places, so it promises no more than all of them do.
@@ -103,6 +111,7 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
       drop_off_type: rate.drop_off_type ?? "office_drop_off",
       price_source: priceSource(rate),
     };
+    if (rate.collection_type === "door_delivery") quote.delivery_point = this.#collectionPoint(rate.destination_zone_id);
     if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
     if (quote.drop_off_type === "office_drop_off" && this.#zonesById.has(rate.origin_zone_id)) {
       quote.drop_off_point = this.#collectionPoint(rate.origin_zone_id);

@@ -95,7 +95,7 @@ describe("approveSubmission", () => {
     expect(log).not.toBeNull();
     expect(log!.before).toBeNull();
     expect(log!.changed_by).toBe("moderator-1");
-    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH|20");
+    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH|20|office_pickup");
     expect(JSON.parse(log!.after).base_cost_kes).toBe(550);
   });
 

@@ -9,7 +9,7 @@ import type {
 } from "@itafika/core";
 
 import { createSubmissionId, REDACTION_MARKER } from "./policy.js";
-import { parseText } from "./validation.js";
+import { parsePhone, parseText } from "./validation.js";
 
 export type { Submission, SubmissionOperation, SubmissionStatus, SubmissionTarget } from "@itafika/core";
 export type SubmissionInput = SubmissionCreateRequest;
@@ -44,6 +44,28 @@ function parseId(value: unknown, format: RegExp, operation: SubmissionOperation)
   return id !== null && (operation === "update" || format.test(id)) ? id : null;
 }
 
+/**
+ * Reads the optional text fields of a payload. One left out of an update stays as it is, and null
+ * clears it. Returns null if any is not valid.
+ */
+function parseOptional(payload: Payload, fields: Record<string, (value: unknown) => string | null>): ReferenceRow | null {
+  const row: ReferenceRow = {};
+  for (const [field, parse] of Object.entries(fields)) {
+    if (payload[field] === undefined) continue;
+    row[field] = payload[field] === null ? null : parse(payload[field]);
+    if (row[field] === null && payload[field] !== null) return null;
+  }
+  return row;
+}
+
+function parsePackageTypes(value: unknown): string | null {
+  const types = parseText(value, SOURCE_MAX_LENGTH);
+  return types !== null && PACKAGE_TYPES_RE.test(types) ? types : null;
+}
+
+/** What someone needs before they go to a place (ADR 0042). */
+const PLACE_DETAILS = ["directions", "phone", "hours"];
+
 function isWholeKes(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
@@ -54,8 +76,8 @@ function isNumberBetween(value: unknown, min: number, max: number): value is num
 
 const TARGETS: Record<SubmissionTarget, TargetRules> = {
   rates: {
-    // The weight limit is part of the key: a route has one price for each weight band (ADR 0034).
-    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id", "max_weight_kg"],
+    // A route has one price for each weight band (ADR 0034) and way to collect (ADR 0041).
+    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id", "max_weight_kg", "collection_type"],
     parse(p) {
       const provider_id = parseText(p.provider_id);
       const origin_zone_id = parseText(p.origin_zone_id);
@@ -99,7 +121,15 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       const { lat, lng } = p;
       if (id === null || name === null || town === null || county === null) return null;
       if (!ZONE_TYPES.has(p.type)) return null;
-      const row = { id, name, type: p.type as string, town, county };
+      const details = parseOptional(p, {
+        directions: (value) => parseText(value),
+        phone: parsePhone,
+        hours: (value) => parseText(value),
+      });
+      if (details === null) return null;
+      const row = { id, name, type: p.type as string, town, county, ...details };
+      // Left out of an update, the map location stays as it is.
+      if (operation === "update" && lat === undefined && lng === undefined) return row;
       if (lat === null && lng === null) return { ...row, lat, lng };
       if (!isNumberBetween(lat, -5, 5) || !isNumberBetween(lng, 33, 42)) return null;
       return { ...row, lat, lng };
@@ -112,15 +142,15 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       const id = parseId(p.id, SLUG_ID_RE, operation);
       const name = parseText(p.name);
       const type = parseText(p.type);
-      const reliability_score = p.reliability_score ?? null;
+      const { reliability_score = operation === "create" ? null : undefined } = p;
       if (id === null || name === null || type === null) return null;
-      if (reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
-      const row = { id, name, type, reliability_score };
-      // Left out of an update, it stays as it is.
-      if (p.not_accepted === undefined) return row;
-      const not_accepted = p.not_accepted === null ? null : parseText(p.not_accepted, SOURCE_MAX_LENGTH);
-      if (p.not_accepted !== null && (not_accepted === null || !PACKAGE_TYPES_RE.test(not_accepted))) return null;
-      return { ...row, not_accepted };
+      if (reliability_score !== undefined && reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
+      const limits = parseOptional(p, {
+        not_accepted: parsePackageTypes,
+        accepted: parsePackageTypes,
+        max_size: (value) => parseText(value),
+      });
+      return limits && { id, name, type, ...(reliability_score !== undefined && { reliability_score }), ...limits };
     },
     references: (row) => [{ table: "modes", id: String(row.type) }],
   },
@@ -310,8 +340,9 @@ export async function approveSubmission(
   const { target, operation } = submission;
   const suggested = TARGETS[target].parse(submission.payload, operation);
   if (suggested === null) return { ok: false, reason: "invalid_payload" };
-  // Approving a price is checking it (ADR 0039).
-  const row: ReferenceRow = target === "rates" ? { ...suggested, checked_on: now.slice(0, 10) } : suggested;
+  // Approving a price or a place's details is checking them (ADR 0039, ADR 0042).
+  const isChecked = target === "rates" || (target === "zones" && PLACE_DETAILS.some((detail) => suggested[detail]));
+  const row: ReferenceRow = isChecked ? { ...suggested, checked_on: now.slice(0, 10) } : suggested;
 
   const currentRow = await loadRow(db, target, row);
   if (operation === "create" && currentRow) return { ok: false, reason: "row_exists" };

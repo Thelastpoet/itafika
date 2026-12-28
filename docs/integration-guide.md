@@ -94,6 +94,9 @@ different prices.
 You can also send `package_type`, such as `electronics`, `liquids`, `perishables`, `fragile` or
 `documents`. Transporters known to refuse it are left out.
 
+To include door deliveries inside the town, send `"include_door_delivery": true`. Each one is only
+for its `delivery_point`, so offer it only to a customer who is there.
+
 | Field | Meaning |
 |---|---|
 | `quote_id` | Use this to book. It lasts 24 hours. |
@@ -106,10 +109,15 @@ You can also send `package_type`, such as `electronics`, `liquids`, `perishables
 | `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
 | `collection_point` | Where the customer collects it, unless they choose another place. |
 | `collection_points` | Every place in the town where they can collect at this price. |
+| `delivery_point` | The place a `door_delivery` price is for. |
 | `max_weight_kg` | The heaviest parcel at this price. Missing if no limit is known. |
 | `price_source` | How the price is known: `text`, and when known, `url` and `checked_on` (the day we last checked it). |
 | `not_accepted` | What this transporter refuses to carry. If it is missing, we don't know of anything. |
+| `accepted` | What it says it carries. Anything in neither list is unknown, so ask first. |
+| `max_size` | The largest parcel, in the transporter's own words. Often missing. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
+
+A `drop_off_point` or collection point can also have the office's `phone`, `hours` and `directions`.
 
 An empty `quotes` list means no transporter has a price for that route and weight. Tell the
 customer, and offer another way to deliver.

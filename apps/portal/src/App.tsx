@@ -15,7 +15,7 @@ import {
 import { matchRoute, routeTitle } from "./router.js";
 import type { RouteName } from "./router.js";
 import { Review } from "./review.js";
-import type { PortalContext, RouteProps } from "./types.js";
+import type { PortalContext, RouteProps, Sent } from "./types.js";
 import { Link, Panel, classNames, errorText } from "./ui.js";
 
 const PAGES: Record<RouteName, React.ComponentType<RouteProps>> = {
@@ -47,7 +47,7 @@ export default function App() {
   const [names, setNames] = useState<ListedNames | null>(null);
   const [namesError, setNamesError] = useState<string | null>(null);
   const [contributorName, setContributorName] = useState("");
-  const [sentItems, setSentItems] = useState<string[]>([]);
+  const [sent, setSent] = useState<Sent | null>(null);
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname);
@@ -99,8 +99,8 @@ export default function App() {
     refreshNames,
     contributorName,
     setContributorName,
-    sentItems,
-    setSentItems,
+    sent,
+    setSent,
     navigate,
   };
 
@@ -124,7 +124,7 @@ export default function App() {
           </nav>
         </div>
       </header>
-      <main className={classNames(reviewing ? "review" : "public", route === "contribute-home" && "home")}>
+      <main className={classNames(reviewing ? "review" : "public", (route === "contribute-home" || route === "contribute-success") && "home")}>
         <div className="wrap">
           <h1 ref={heading} tabIndex={-1}>
             {title}

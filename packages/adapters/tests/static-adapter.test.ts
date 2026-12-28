@@ -62,6 +62,7 @@ describe("StaticRateAdapter", () => {
     ).resolves.toEqual([
       {
         estimated_cost_kes: 560,
+        delivery_point: { zone_id: "ZONE_ELD_MAIN", name: "Eldoret Main Stage", town: "Eldoret" },
         estimated_time: "5 hours",
         reliability_score: 0.98,
         collection_type: "door_delivery",
@@ -175,6 +176,7 @@ describe("StaticRateAdapter", () => {
     ).resolves.toEqual([
       {
         estimated_cost_kes: 560,
+        delivery_point: { zone_id: "ZONE_ELD_MAIN", name: "Eldoret Main Stage", town: "Eldoret" },
         estimated_time: "5 hours",
         collection_type: "door_delivery",
         drop_off_type: "office_drop_off",

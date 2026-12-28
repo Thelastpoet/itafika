@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
-import type { Submission, SubmissionStatus } from "@itafika/core";
+import type { PriceReport, Submission, SubmissionStatus } from "@itafika/core";
 
-import { LIST_LIMIT, approveSubmission, getReviewData, listSubmissions, rejectSubmission, removeRate } from "./api.js";
-import { formatDate, safeLink } from "./format.js";
+import {
+  LIST_LIMIT,
+  approveSubmission,
+  closeReport,
+  getReviewData,
+  listEmptySearches,
+  listReports,
+  listSubmissions,
+  rejectSubmission,
+  removeRate,
+} from "./api.js";
+import { formatDate, priceText, routeText, safeLink } from "./format.js";
 import { searchRates, summarize } from "./summary.js";
 import type { ReviewSummary } from "./summary.js";
 import { toReferenceData } from "./types.js";
 import type { ReferenceData } from "./types.js";
 import { Banner, Button, Panel, classNames, useAction, useAsync } from "./ui.js";
 
-type Tab = SubmissionStatus | "prices";
+type Tab = SubmissionStatus | "prices" | "reports" | "searches";
 const TABS: Array<[tab: Tab, label: string]> = [
   ["pending", "Waiting"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
   ["prices", "Listed prices"],
+  ["reports", "Reported prices"],
+  ["searches", "Searches with no price"],
 ];
 const REASONS = ["The price is wrong", "The place is wrong", "We already have it", "I can't tell if it's true"];
 const REMOVAL_REASONS = ["They no longer offer it", "The price is wrong", "The route is wrong", "The weight limit is wrong"];
@@ -30,7 +42,8 @@ export function Review() {
 
 function Suggestions({ reference, refreshReference }: { reference: ReferenceData; refreshReference: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>("pending");
-  const status = tab === "prices" ? "pending" : tab;
+  const status = tab === "approved" || tab === "rejected" ? tab : "pending";
+  const isList = tab === status;
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [done, setDone] = useState("");
@@ -72,7 +85,7 @@ function Suggestions({ reference, refreshReference }: { reference: ReferenceData
             </button>
           ))}
         </div>
-        {tab !== "prices" && all.length > 5 ? (
+        {isList && all.length > 5 ? (
           <input
             className="input"
             type="search"
@@ -87,7 +100,19 @@ function Suggestions({ reference, refreshReference }: { reference: ReferenceData
       <p ref={message} role="status" tabIndex={-1} className={classNames("review-done", !done && "empty")}>
         {done}
       </p>
-      {tab === "prices" ? <ListedPrices reference={reference} refresh={refreshReference} onDone={setDone} /> : suggestions()}
+      {isList ? suggestions() : null}
+      {tab === "prices" ? <ListedPrices reference={reference} refresh={refreshReference} onDone={setDone} query={query} onQuery={setQuery} /> : null}
+      {tab === "reports" ? (
+        <Reports
+          onDone={setDone}
+          onFind={(report) => {
+            setTab("prices");
+            setDone("");
+            setQuery(`${report.transporter} ${report.from.name} ${report.to.name}`);
+          }}
+        />
+      ) : null}
+      {tab === "searches" ? <EmptySearches /> : null}
     </>
   );
 
@@ -131,12 +156,15 @@ function ListedPrices({
   reference,
   refresh,
   onDone,
+  query,
+  onQuery,
 }: {
   reference: ReferenceData;
   refresh: () => Promise<void>;
   onDone: (message: string) => void;
+  query: string;
+  onQuery: (query: string) => void;
 }) {
-  const [query, setQuery] = useState("");
   const found = searchRates(reference, query);
   return (
     <>
@@ -147,7 +175,7 @@ function ListedPrices({
         placeholder="Town, office or transporter"
         autoComplete="off"
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => onQuery(event.target.value)}
       />
       {query.trim() ? (
         <p role="status">
@@ -157,7 +185,7 @@ function ListedPrices({
       <ul className="suggestions">
         {found.slice(0, PAGE_SIZE).map((item) => (
           <ListedPrice
-            key={[item.rate.provider_id, item.rate.origin_zone_id, item.rate.destination_zone_id, item.rate.max_weight_kg].join("|")}
+            key={[item.rate.provider_id, item.rate.origin_zone_id, item.rate.destination_zone_id, item.rate.max_weight_kg, item.rate.collection_type].join("|")}
             {...item}
             onRemoved={async () => {
               onDone(`Removed: ${item.title}, ${item.lines[0]}`);
@@ -167,6 +195,93 @@ function ListedPrices({
         ))}
       </ul>
     </>
+  );
+}
+
+const REPORT_REASONS: Record<PriceReport["reason"], string> = {
+  wrong_price: "The price is different",
+  not_offered: "They don't carry parcels on this route",
+  wrong_place: "The office is wrong",
+};
+
+/** Prices that visitors say are wrong (ADR 0045). */
+function Reports({ onDone, onFind }: { onDone: (message: string) => void; onFind: (report: PriceReport) => void }) {
+  const { value, error, refresh } = useAsync(listReports, []);
+  const closing = useAction();
+  const problem = error ?? closing.error;
+  return (
+    <>
+      {problem ? <Banner tone="danger">{problem}</Banner> : value ? null : <Banner>Loading…</Banner>}
+      {value?.length === 0 ? (
+        <Panel>
+          <p>Nobody has reported a price.</p>
+        </Panel>
+      ) : null}
+      <ul className="suggestions">
+        {value?.map((report) => {
+          const title = routeText(report.from, report.to);
+          return (
+            <li className="panel" key={report.id}>
+              <div className="suggestion-head">
+                <h2>{title}</h2>
+                <p>{priceText(report.cost_kes, 0)}</p>
+              </div>
+              <p>
+                {report.transporter}, {report.weight_kg} kg{report.collection_type === "door_delivery" ? ", brought to the door" : ""}
+              </p>
+              <p>
+                From {report.from.name} to {report.to.name}
+              </p>
+              <p>
+                <strong>{REPORT_REASONS[report.reason]}</strong>
+              </p>
+              <p className="muted">
+                Reported {report.reports === 1 ? "once" : `${report.reports} times`}, last on {formatDate(report.last_reported)}
+              </p>
+              <div className="actions" role="group" aria-label={title}>
+                <Button onClick={() => onFind(report)}>Find the price</Button>
+                <Button
+                  disabled={closing.busy}
+                  onClick={() =>
+                    void closing.run(async () => {
+                      await closeReport(report.id);
+                      onDone(`Done: ${title}, ${report.transporter}`);
+                      await refresh();
+                    })
+                  }
+                >
+                  Done
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** Routes people looked for and we have no price for, so we know what to add next (ADR 0045). */
+function EmptySearches() {
+  const { value, error } = useAsync(listEmptySearches, []);
+  if (!value) return error ? <Banner tone="danger">{error}</Banner> : <Banner>Loading…</Banner>;
+  return (
+    <Panel>
+      {value.length === 0 ? <p>Every search has found a price.</p> : null}
+      <ul className="plain-list">
+        {value.map(({ from_town, to_town, reason, searches, last_searched }) => (
+          <li key={`${from_town}|${to_town}|${reason}`}>
+            <strong>
+              {from_town} to {to_town}
+            </strong>
+            <span>
+              {searches === 1 ? "1 search" : `${searches} searches`}
+              {reason === "too_heavy" ? " for parcels too heavy" : ""}, last on {formatDate(last_searched)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -197,8 +312,8 @@ function ListedPrice({ rate, title, price, lines, onRemoved }: ReturnType<typeof
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    const { provider_id, origin_zone_id, destination_zone_id, max_weight_kg } = rate;
-                    await removeRate({ provider_id, origin_zone_id, destination_zone_id, max_weight_kg, note });
+                    const { provider_id, origin_zone_id, destination_zone_id, max_weight_kg, collection_type } = rate;
+                    await removeRate({ provider_id, origin_zone_id, destination_zone_id, max_weight_kg, collection_type, note });
                     await onRemoved();
                   })
                 }

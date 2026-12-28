@@ -21,7 +21,7 @@ beforeAll(async () => {
 
 describe("who can open the review page", () => {
 	it("refuses the page and every action without a Cloudflare Access sign-in", async () => {
-		for (const path of ["/review", "/review/", "/review/submissions", `/review/submissions/${id}`, "/review/change-log", "/review/rates/remove"]) {
+		for (const path of ["/review", "/review/", "/review/submissions", `/review/submissions/${id}`, "/review/change-log", "/review/rates/remove", "/review/reports", "/review/empty-searches"]) {
 			expect((await open(path)).status, path).toBe(401);
 		}
 		for (const action of ["approve", "reject"]) {
@@ -88,7 +88,7 @@ describe("reviewing", () => {
 });
 
 describe("removing a listed price", () => {
-	const key = { provider_id: "gone", origin_zone_id: "RM_A", destination_zone_id: "RM_B" };
+	const key = { provider_id: "gone", origin_zone_id: "RM_A", destination_zone_id: "RM_B", collection_type: "office_pickup" };
 	const remove = async (body: object, headers?: Record<string, string>) =>
 		SELF.fetch(`${BASE}/review/rates/remove`, { method: "POST", headers: headers ?? (await reviewer()), body: JSON.stringify(body) });
 	const limits = async () =>
@@ -115,6 +115,8 @@ describe("removing a listed price", () => {
 		expect((await remove(body, await reviewer("https://evil.example.com"))).status).toBe(403);
 		expect((await remove({ ...body, note: "" })).status).toBe(400);
 		expect((await remove({ ...key, note: "x" })).status).toBe(400);
+		expect((await remove({ ...body, collection_type: undefined })).status).toBe(400);
+		expect((await remove({ ...body, collection_type: "door_delivery" })).status).toBe(404);
 		expect((await remove({ ...body, max_weight_kg: 7 })).status).toBe(404);
 		expect(await limits()).toEqual([null, 5, 10]);
 	});
@@ -126,7 +128,7 @@ describe("removing a listed price", () => {
 		expect(await limits()).toEqual([10]);
 		expect((await remove({ ...key, max_weight_kg: 5, note: "again" })).status).toBe(404);
 
-		const res = await SELF.fetch(`${BASE}/review/change-log?target=rates&row_key=${encodeURIComponent("gone|RM_A|RM_B|5")}`, { headers: await reviewer() });
+		const res = await SELF.fetch(`${BASE}/review/change-log?target=rates&row_key=${encodeURIComponent("gone|RM_A|RM_B|5|office_pickup")}`, { headers: await reviewer() });
 		const { changes } = (await res.json()) as { changes: object[] };
 		expect(changes).toHaveLength(1);
 		expect(changes[0]).toMatchObject({ operation: "delete", before: { base_cost_kes: 200 }, after: null, source: "They no longer offer it", changed_by: "reviewer@example.com" });

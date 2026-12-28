@@ -1,4 +1,5 @@
 import { closeProviderBookingTask } from "./db.js";
+import { deleteOldFeedback } from "./feedback-service.js";
 import { addDays, REDACTION_MARKER } from "./policy.js";
 
 export interface MaintenanceResult {
@@ -8,6 +9,7 @@ export interface MaintenanceResult {
   deletedRejectedSubmissions: number;
   redactedApprovedSubmissions: number;
   redactedProviderTokens: number;
+  deletedFeedback: number;
 }
 
 export async function runDailyMaintenance(db: D1Database, now: string): Promise<MaintenanceResult> {
@@ -17,6 +19,7 @@ export async function runDailyMaintenance(db: D1Database, now: string): Promise<
   const deletedRejectedSubmissions = await deleteRejectedSubmissions(db, addDays(now, -365));
   const redactedApprovedSubmissions = await redactApprovedSubmissions(db, addDays(now, -365));
   const redactedProviderTokens = await redactDisabledProviderTokens(db, addDays(now, -90));
+  const deletedFeedback = await deleteOldFeedback(db, addDays(now, -365));
 
   return {
     expiredProviderTasks,
@@ -25,6 +28,7 @@ export async function runDailyMaintenance(db: D1Database, now: string): Promise<
     deletedRejectedSubmissions,
     redactedApprovedSubmissions,
     redactedProviderTokens,
+    deletedFeedback,
   };
 }
 

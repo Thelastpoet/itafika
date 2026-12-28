@@ -1,6 +1,7 @@
 import type { Quote, QuoteRequest } from "@itafika/core";
 import { aggregateQuotes } from "@itafika/adapters";
 
+import { recordEmptySearch } from "./feedback-service.js";
 import { findRoute, loadRoute, persistQuotes } from "./db.js";
 import { createQuoteId, quoteExpiresAt } from "./policy.js";
 import { adapterFor, LIVE_ADAPTERS } from "./providers.js";
@@ -48,6 +49,10 @@ export async function createQuotes(
     provider_id,
   }));
   await persistQuotes(db, persistable, request, now, quoteExpiresAt(now));
+  if (options.length === 0) {
+    const fromTown = zones.find(({ id }) => id === origin_zone_id)!.town;
+    await recordEmptySearch(db, { fromTown, toTown: destinationTown, rates, weightKg: request.package_weight_kg, now });
+  }
 
   return { ok: true, body: { ...route, quotes: persistable.map(({ quote }) => quote) } };
 }

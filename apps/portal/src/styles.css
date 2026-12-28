@@ -315,6 +315,10 @@ main.public .panel {
   line-height: 1.08;
 }
 
+.ticket .way:first-child {
+  margin-top: 0;
+}
+
 .ticket dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -670,6 +674,24 @@ main.review .wrap > .review-done.empty {
   margin: 0;
 }
 
+.plain-list {
+  padding: 0;
+  list-style: none;
+}
+
+.plain-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+  padding-block: 12px;
+  font-size: 1rem;
+}
+
+.plain-list li + li {
+  border-top: 1px solid var(--rule);
+}
+
 .suggestions {
   display: grid;
   gap: 14px;
@@ -777,6 +799,10 @@ main.review .wrap > .review-done.empty {
     grid-column: 1;
     grid-row: auto;
     max-width: 440px;
+  }
+
+  main.home .wrap > .ticket {
+    margin-top: 12px;
   }
 
   /* On a small screen the ticket shows only once it is complete. */

@@ -237,6 +237,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every town and transporter */
+        get: operations["getDirectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/directory/towns/{town}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show the offices and transporters in a town */
+        get: operations["getTown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/directory/transporters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show what a transporter carries and where its offices are */
+        get: operations["getTransporter"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/quotes/{quote_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that a quoted price is wrong */
+        post: operations["reportPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/submissions": {
         parameters: {
             query?: never;
@@ -354,6 +422,57 @@ export interface paths {
          *     log (ADR 0040). Quotes already given stay valid until they expire.
          */
         post: operations["removeRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the prices people say are wrong */
+        get: operations["listPriceReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/reports/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a report once it is dealt with */
+        post: operations["closePriceReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/empty-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the searches that found no price */
+        get: operations["listEmptySearches"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -579,7 +698,21 @@ export interface components {
              */
             county?: string;
             coordinates?: components["schemas"]["Coordinates"];
+            directions?: components["schemas"]["Directions"];
+            phone?: components["schemas"]["Phone"];
+            hours?: components["schemas"]["Hours"];
+            /**
+             * Format: date
+             * @description The day the directions, phone or hours were last checked. Absent when unknown (ADR 0042).
+             */
+            checked_on?: string;
         };
+        /** @description How to find the place, e.g. "Ground floor, opposite the bus park". Absent when unknown (ADR 0042). */
+        Directions: string;
+        /** @description The office's own number, as ten digits starting with 0. Absent when unknown (ADR 0042). */
+        Phone: string;
+        /** @description When it is open, e.g. "Mon-Fri 8:00-17:00, Sat 9:00-12:00". Absent when unknown (ADR 0042). */
+        Hours: string;
         FreshnessEntry: {
             /** @description Town or city name matching the dataset freshness record. */
             town: string;
@@ -610,6 +743,11 @@ export interface components {
              *     `documents`. Providers known to refuse it are left out (ADR 0037).
              */
             package_type?: string;
+            /**
+             * @description With `destination_town`, also return door deliveries inside the town. Each one is for
+             *     its `delivery_point` only, so offer it only to a customer there (ADR 0041).
+             */
+            include_door_delivery?: boolean;
         };
         Quote: {
             /** @description Opaque ID used to book this quote via POST /v1/deliveries. */
@@ -641,11 +779,11 @@ export interface components {
              *     book. Without one, it is `collection_point` (ADR 0035).
              */
             collection_points?: components["schemas"]["CollectionPoint"][];
-            /**
-             * @description Package types this provider refuses. Absent when none are known, which doesn't
-             *     mean it takes everything (ADR 0037).
-             */
-            not_accepted?: string[];
+            /** @description The place this price delivers to, for `door_delivery` (ADR 0041). */
+            delivery_point?: components["schemas"]["CollectionPoint"];
+            not_accepted?: components["schemas"]["NotAccepted"];
+            accepted?: components["schemas"]["Accepted"];
+            max_size?: components["schemas"]["MaxSize"];
             /** @description The heaviest parcel at this price. Absent when no limit is known (ADR 0039). */
             max_weight_kg?: number;
             price_source?: components["schemas"]["PriceSource"];
@@ -656,6 +794,18 @@ export interface components {
              */
             drop_off_point?: components["schemas"]["CollectionPoint"];
         };
+        /**
+         * @description Package types this provider refuses. Absent when none are known, which doesn't
+         *     mean it takes everything (ADR 0037).
+         */
+        NotAccepted: string[];
+        /**
+         * @description Package types this provider says it takes. A type in neither list is unknown, so ask
+         *     first (ADR 0043).
+         */
+        Accepted: string[];
+        /** @description The largest parcel, in the provider's own words. Absent when unknown (ADR 0043). */
+        MaxSize: string;
         /**
          * @description How the price is known. Absent when the provider's own system gave the price
          *     (ADR 0039).
@@ -682,6 +832,9 @@ export interface components {
             zone_id: string;
             name: string;
             town?: string;
+            directions?: components["schemas"]["Directions"];
+            phone?: components["schemas"]["Phone"];
+            hours?: components["schemas"]["Hours"];
         };
         /**
          * @description A provider+mode the customer can choose for a destination town, with where it
@@ -762,6 +915,7 @@ export interface components {
             destination_zone_id: string;
             /** @description The weight limit of the price to remove. Null means the price with no limit. */
             max_weight_kg: number | null;
+            collection_type: components["schemas"]["CollectionType"];
             /** @description Why the price is removed. */
             note: string;
         };
@@ -846,6 +1000,75 @@ export interface components {
             cost_per_kg_kes: number;
             /** @description The heaviest parcel at this price. Null means no limit. */
             max_weight_kg: number | null;
+            collection_type: components["schemas"]["CollectionType"];
+        };
+        Directory: {
+            towns: {
+                town: string;
+                county?: string;
+                /** @description How many have a price from or to the town. */
+                transporters: number;
+            }[];
+            /** @description Those with the most towns first. */
+            transporters: {
+                id: string;
+                name: string;
+                type: components["schemas"]["ProviderType"];
+                /** @description How many towns it has a price from or to. */
+                towns: number;
+            }[];
+        };
+        TownDetails: {
+            town: string;
+            county?: string;
+            places: (components["schemas"]["Zone"] & {
+                /** @description The names of those with a price from or to this place. */
+                transporters: string[];
+            })[];
+            transporters: components["schemas"]["NamedTransporter"][];
+            /** @description Towns with a price from here. The other direction can differ. */
+            sends_to: string[];
+            receives_from: string[];
+        };
+        TransporterDetails: {
+            id: string;
+            name: string;
+            type: components["schemas"]["ProviderType"];
+            not_accepted?: components["schemas"]["NotAccepted"];
+            accepted?: components["schemas"]["Accepted"];
+            max_size?: components["schemas"]["MaxSize"];
+            /** @description The heaviest parcel on any of its routes. Absent when a route has no known limit. */
+            max_weight_kg?: number;
+            places: components["schemas"]["Zone"][];
+        };
+        NamedTransporter: {
+            id: string;
+            name: string;
+        };
+        /** @enum {string} */
+        PriceReportReason: "wrong_price" | "not_offered" | "wrong_place";
+        PriceReport: {
+            id: number;
+            transporter: string;
+            from: components["schemas"]["NamedPlace"];
+            to: components["schemas"]["NamedPlace"];
+            collection_type: components["schemas"]["CollectionType"];
+            reason: components["schemas"]["PriceReportReason"];
+            weight_kg: number;
+            /** @description The price that was shown the last time it was reported. */
+            cost_kes: number;
+            reports: number;
+            /** Format: date-time */
+            last_reported: string;
+        };
+        EmptySearch: {
+            from_town: string;
+            to_town: string;
+            /** @enum {string} */
+            reason: "no_route" | "too_heavy";
+            searches: number;
+            /** Format: date */
+            last_searched: string;
         };
         ListedNames: {
             zones: {
@@ -972,6 +1195,15 @@ export interface components {
     responses: {
         /** @description Too many price lookups from one address (`rate_limited`). Try again in a minute. */
         TooManyLookups: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Nothing has this ID or name. */
+        NotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1525,7 +1757,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One price for each weight band, lightest first. Empty when none is listed (ADR 0034). */
+            /**
+             * @description One price for each weight band and way to collect, lightest first. Empty when none is
+             *     listed (ADR 0034, ADR 0041).
+             */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1537,6 +1772,102 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyLookups"];
+        };
+    };
+    getDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Names and counts, with no prices (ADR 0044). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+        };
+    };
+    getTown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Capitals, spaces, hyphens and apostrophes don't matter. */
+                town: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The town, with no prices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownDetails"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getTransporter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transporter, with no prices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransporterDetails"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reportPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: components["schemas"]["PriceReportReason"];
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded for a reviewer. Nothing about the sender is kept (ADR 0045). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyLookups"];
         };
     };
@@ -1851,6 +2182,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listPriceReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open reports, most reported first (ADR 0045). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reports: components["schemas"]["PriceReport"][];
+                    };
+                };
+            };
+        };
+    };
+    closePriceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listEmptySearches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The most searched first (ADR 0045). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        searches: components["schemas"]["EmptySearch"][];
+                    };
                 };
             };
         };

@@ -14,6 +14,7 @@ const dropOffTypes = new Set(["", "office_drop_off", "shop_pickup"]);
 const zoneIdRe = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const packageTypesRe = /^[a-z][a-z0-9_]*(;[a-z][a-z0-9_]*)*$/;
 const modeIdRe = /^[a-z][a-z0-9_]*$/;
+const phoneRe = /^0\d{9}$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
 function readCsv(file) {
@@ -99,6 +100,8 @@ for (const [index, row] of zones.entries()) {
   const lat = row.lat === "" ? null : parseNumber(row.lat, `${context} lat`, errors);
   const lng = row.lng === "" ? null : parseNumber(row.lng, `${context} lng`, errors);
   if ((lat === null) !== (lng === null)) errors.push(`${context}: lat and lng must both be set or both be blank`);
+  if (row.phone && !phoneRe.test(row.phone)) errors.push(`${context}: invalid phone "${row.phone}" (use ten digits starting with 0)`);
+  if (row.checked_on && !dateRe.test(row.checked_on)) errors.push(`${context}: invalid checked_on "${row.checked_on}", expected YYYY-MM-DD`);
 }
 
 const providerIds = new Set();
@@ -116,9 +119,14 @@ for (const [index, row] of providers.entries()) {
   if (row.type && !modeIds.has(row.type)) errors.push(`${context}: unknown mode "${row.type}" (add it to modes.csv)`);
   // Optional per ADR 0021: an asserted value, omitted rather than guessed.
   parseNumber(row.reliability_score, `${context} reliability_score`, errors, { min: 0, max: 1, allowBlank: true });
-  if (row.not_accepted && !packageTypesRe.test(row.not_accepted)) {
-    errors.push(`${context}: invalid not_accepted "${row.not_accepted}" (use types like electronics;liquids)`);
+  for (const field of ["not_accepted", "accepted"]) {
+    if (row[field] && !packageTypesRe.test(row[field])) {
+      errors.push(`${context}: invalid ${field} "${row[field]}" (use types like electronics;liquids)`);
+    }
   }
+  const refused = new Set(row.not_accepted?.split(";"));
+  const both = row.accepted?.split(";").filter((type) => type && refused.has(type));
+  if (both?.length) errors.push(`${context}: ${both.join(", ")} is both accepted and not_accepted`);
 }
 
 const rateKeys = new Set();
@@ -147,7 +155,7 @@ for (const [index, row] of rates.entries()) {
   if (row.origin_zone_id && !zoneIds.has(row.origin_zone_id)) errors.push(`${context}: unknown origin_zone_id "${row.origin_zone_id}"`);
   if (row.destination_zone_id && !zoneIds.has(row.destination_zone_id)) errors.push(`${context}: unknown destination_zone_id "${row.destination_zone_id}"`);
 
-  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}:${Number(row.max_weight_kg)}`;
+  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}:${Number(row.max_weight_kg)}:${row.collection_type}`;
   if (rateKeys.has(key)) errors.push(`${context}: duplicate rate for ${key}`);
   rateKeys.add(key);
 

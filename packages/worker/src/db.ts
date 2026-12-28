@@ -21,7 +21,7 @@ import type {
 import { tokenHash } from "./provider-auth.js";
 import type { PersistableQuote } from "./quote-service.js";
 
-interface ZoneRow {
+export interface ZoneRow {
   id: string;
   name: string;
   type: ZoneType;
@@ -29,6 +29,10 @@ interface ZoneRow {
   county: string | null;
   lat: number | null;
   lng: number | null;
+  directions: string | null;
+  phone: string | null;
+  hours: string | null;
+  checked_on: string | null;
 }
 
 interface RateRow {
@@ -50,19 +54,25 @@ interface FreshnessRow {
   last_updated: string;
 }
 
-interface ProviderRow {
+export interface ProviderRow {
   id: string;
   name: string;
   type: Provider["type"];
   reliability_score: number | null;
   /** Package types separated by ";" (ADR 0037). */
   not_accepted: string | null;
+  accepted: string | null;
+  max_size: string | null;
 }
 
-function toProvider(r: ProviderRow): Provider {
+export function toProvider(r: ProviderRow): Provider {
   const provider: Provider = { id: r.id, name: r.name, type: r.type };
   if (r.reliability_score !== null) provider.reliability_score = r.reliability_score;
   if (r.not_accepted) provider.not_accepted = r.not_accepted.split(";");
+  // If both lists name a type, believe the refusal.
+  const accepted = r.accepted?.split(";").filter((type) => !provider.not_accepted?.includes(type));
+  if (accepted?.length) provider.accepted = accepted;
+  if (r.max_size) provider.max_size = r.max_size;
   return provider;
 }
 
@@ -89,17 +99,20 @@ export interface QuoteRow {
 }
 
 /** SQL for `nameKey()` of a column. */
-function nameKeySql(column: string): string {
+export function nameKeySql(column: string): string {
   return IGNORED_IN_NAMES.reduce(
     (sql, character) => `replace(${sql}, '${character.replace("'", "''")}', '')`,
     `lower(${column})`,
   );
 }
 
-function toZone(r: ZoneRow): Zone {
+export function toZone(r: ZoneRow): Zone {
   const zone: Zone = { id: r.id, name: r.name, type: r.type, town: r.town };
   if (r.county !== null && r.county !== "") zone.county = r.county;
   if (r.lat !== null && r.lng !== null) zone.coordinates = { lat: r.lat, lng: r.lng };
+  for (const detail of ["directions", "phone", "hours", "checked_on"] as const) {
+    if (r[detail] !== null) zone[detail] = r[detail];
+  }
   return zone;
 }
 
@@ -166,7 +179,7 @@ export async function searchZones(db: D1Database, q: string, limit: number, offs
   const { results } = await db
     .prepare(
       `WITH keyed AS (SELECT *, ${nameKeySql("name")} AS name_key, ${nameKeySql("town")} AS town_key FROM zones)
-       SELECT id, name, type, town, county, lat, lng FROM keyed
+       SELECT * FROM keyed
        WHERE instr(name_key, ?1) > 0 OR instr(town_key, ?1) > 0
        ORDER BY
          CASE
@@ -228,6 +241,7 @@ const RATES_FROM_TOWN = `
       WHERE own.provider_id = rates.provider_id
         AND own.origin_zone_id = ?1
         AND own.destination_zone_id = rates.destination_zone_id
+        AND own.collection_type = rates.collection_type
         AND own.drop_off_type = 'office_drop_off'
     )))`;
 
@@ -274,8 +288,8 @@ export async function persistQuotes(
         estimated_time: q.estimated_time,
         reliability_score: q.reliability_score ?? null,
         origin_zone_id: request.origin_zone_id,
-        // A shop that sent only a town gets quotes that always name a collection point.
-        destination_zone_id: request.destination_zone_id ?? q.collection_point!.zone_id,
+        // A shop that sent only a town gets quotes that always name a place (ADR 0035, ADR 0041).
+        destination_zone_id: request.destination_zone_id ?? (q.collection_point ?? q.delivery_point)!.zone_id,
         package_weight_kg: request.package_weight_kg,
         created_at: createdAt,
         expires_at: expiresAt,
