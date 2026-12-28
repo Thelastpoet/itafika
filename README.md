@@ -1,14 +1,15 @@
 # Itafika
 
-Itafika is one API for parcel delivery prices in Kenya. An online shop sends two places and a
-weight, and gets back who can carry the parcel, what it costs, how long it takes and where the
-customer collects it.
+Itafika helps people compare parcel delivery prices in Kenya. Senders, sellers and online shops
+can check who serves a route, what a parcel may cost and where to drop it off and collect it.
+The same API supports checkout and other tools.
 
 *Itafika* is Swahili for "it will arrive".
 
 - Website: <https://itafika-tuu.pages.dev>
 - API: `https://itafika-tuu.pages.dev/v1`
 - [What works today, and what doesn't](docs/status.md)
+- [Product roadmap](docs/roadmap.md)
 
 ## Try it
 
