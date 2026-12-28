@@ -1,4 +1,4 @@
-import type { ListedNames, ListedPrice, ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
+import type { ListedNames, ListedPrice, RateRemovalRequest, ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
 
 /** The most rows the API returns in one list. */
 export const LIST_LIMIT = 500;
@@ -69,8 +69,8 @@ export function createSubmission(input: SubmissionCreateRequest): Promise<Submis
 
 // Reviewing: Cloudflare Access signs the reviewer in before these reach the API (ADR 0029).
 
-const review = (path: string, body?: object) =>
-  fetchJson<Submission>(`/review/submissions/${path}`, {
+const review = <T = Submission>(path: string, body?: object) =>
+  fetchJson<T>(`/review/${path}`, {
     method: "POST",
     redirect: "manual",
     headers: { "content-type": "application/json" },
@@ -86,9 +86,13 @@ export function listSubmissions(status: SubmissionStatus): Promise<{ submissions
 }
 
 export function approveSubmission(id: string): Promise<Submission> {
-  return review(`${encodeURIComponent(id)}/approve`);
+  return review(`submissions/${encodeURIComponent(id)}/approve`);
 }
 
 export function rejectSubmission(id: string, note: string): Promise<Submission> {
-  return review(`${encodeURIComponent(id)}/reject`, { note });
+  return review(`submissions/${encodeURIComponent(id)}/reject`, { note });
+}
+
+export async function removeRate(input: RateRemovalRequest): Promise<void> {
+  await review<unknown>("rates/remove", input);
 }

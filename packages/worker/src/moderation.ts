@@ -1,4 +1,5 @@
 import type {
+  RateRemovalRequest,
   Submission,
   SubmissionCreateRequest,
   SubmissionDetail,
@@ -155,6 +156,8 @@ async function loadRow(db: D1Database, target: SubmissionTarget, row: ReferenceR
     .first<Payload>();
 }
 
+const rowKeyOf = (target: SubmissionTarget, row: ReferenceRow) => TARGETS[target].keyColumns.map((column) => row[column]).join("|");
+
 async function referencesExist(db: D1Database, target: SubmissionTarget, row: ReferenceRow): Promise<boolean> {
   const references = TARGETS[target].references(row);
   if (references.length === 0) return true;
@@ -305,15 +308,17 @@ export async function approveSubmission(
   if (submission.status !== "pending") return { ok: false, reason: "already_reviewed" };
 
   const { target, operation } = submission;
-  const row = TARGETS[target].parse(submission.payload, operation);
-  if (row === null) return { ok: false, reason: "invalid_payload" };
+  const suggested = TARGETS[target].parse(submission.payload, operation);
+  if (suggested === null) return { ok: false, reason: "invalid_payload" };
+  // Approving a price is checking it (ADR 0039).
+  const row: ReferenceRow = target === "rates" ? { ...suggested, checked_on: now.slice(0, 10) } : suggested;
 
   const currentRow = await loadRow(db, target, row);
   if (operation === "create" && currentRow) return { ok: false, reason: "row_exists" };
   if (operation === "update" && !currentRow) return { ok: false, reason: "row_missing" };
   if (!(await referencesExist(db, target, row))) return { ok: false, reason: "invalid_payload" };
 
-  const rowKey = TARGETS[target].keyColumns.map((column) => row[column]).join("|");
+  const rowKey = rowKeyOf(target, row);
   try {
     const [approved] = await db.batch([
       db
@@ -351,6 +356,31 @@ export async function approveSubmission(
   }
 
   return { ok: true, submission: (await getSubmission(db, id))! };
+}
+
+/** Removes one listed price and keeps it in the change log. Returns null if it isn't listed (ADR 0040). */
+export async function removeRate(
+  db: D1Database,
+  { note, ...key }: RateRemovalRequest,
+  reviewer: string,
+  now: string,
+): Promise<Payload | null> {
+  const { keyColumns } = TARGETS.rates;
+  const values = keyColumns.map((column) => (key as ReferenceRow)[column]);
+  const current = await loadRow(db, "rates", key);
+  if (!current) return null;
+
+  // Both check for the row, so of two reviewers acting together only one removes and logs it.
+  const [logged] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO change_log (target, operation, row_key, before, after, source, changed_by, submission_id, changed_at)
+         SELECT 'rates', 'delete', ?, ?, NULL, ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM rates WHERE ${matches(keyColumns)})`,
+      )
+      .bind(rowKeyOf("rates", key), JSON.stringify(current), note, reviewer, now, ...values),
+    db.prepare(`DELETE FROM rates WHERE ${matches(keyColumns)}`).bind(...values),
+  ]);
+  return logged!.meta.changes > 0 ? current : null;
 }
 
 export async function rejectSubmission(

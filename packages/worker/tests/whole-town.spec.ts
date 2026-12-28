@@ -110,6 +110,32 @@ describe("every option for a town in one call", () => {
 	});
 });
 
+describe("where a price comes from", () => {
+	it("is on each quote, with the weight limit, and is as old as the oldest price behind it", async () => {
+		await env.itafika.batch([
+			env.itafika.prepare("UPDATE rates SET source = 'https://post.example/rates (read 2026-12-22)', checked_on = '2026-12-22' WHERE destination_zone_id = 'muranga-post'"),
+			env.itafika.prepare("UPDATE rates SET source = 'I called them, October 2026', checked_on = '2026-10-05', max_weight_kg = 5 WHERE destination_zone_id = 'muranga-post-2'"),
+		]);
+		const post = (list: Quote[]) => list.find((q) => q.provider_name === "Post");
+		expect(post(await quotes({ destination_zone_id: "muranga-post" }))).toMatchObject({
+			max_weight_kg: 10,
+			price_source: { text: "https://post.example/rates (read 2026-12-22)", url: "https://post.example/rates", checked_on: "2026-12-22" },
+		});
+		expect(post(await quotes({ destination_town: "Murang'a" }))).toMatchObject({
+			max_weight_kg: 5,
+			price_source: { text: "I called them, October 2026", checked_on: "2026-10-05" },
+		});
+	});
+
+	it("is dated the day a reviewer approves it", async () => {
+		const payload = { provider_id: "sacco", origin_zone_id: "NBO_CBD", destination_zone_id: "muranga-stage", base_cost_kes: 300, cost_per_kg_kes: 0, est_time: "today", max_weight_kg: 10, collection_type: "office_pickup", source: "I work there" };
+		const submission = await createSubmission(env.itafika, { target: "rates", operation: "update", payload, source: "I work there", submitted_by: "Asha" }, NOW);
+		expect(await approveSubmission(env.itafika, submission!.id, "reviewer", null, NOW)).toMatchObject({ ok: true });
+		const [sacco] = await quotes({ destination_town: "Murang'a" });
+		expect(sacco!.price_source).toEqual({ text: "I work there", checked_on: "2026-12-22" });
+	});
+});
+
 describe("booking one of several places", () => {
 	const book = async (collection_zone_id?: string) => {
 		const post = (await quotes({ destination_town: "Murang'a" })).find((q) => q.collection_points?.length === 2)!;

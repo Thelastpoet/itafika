@@ -69,6 +69,8 @@ function toOption({ info }: LogisticsProviderInterface, quote: ProviderQuote): A
   if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;
   if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
   if (quote.collection_points !== undefined) option.collection_points = quote.collection_points;
+  if (quote.max_weight_kg !== undefined) option.max_weight_kg = quote.max_weight_kg;
+  if (quote.price_source !== undefined) option.price_source = quote.price_source;
   return option;
 }
 

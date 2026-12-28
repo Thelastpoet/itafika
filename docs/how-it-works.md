@@ -34,6 +34,8 @@ adapter and add it to `packages/worker/src/providers.ts`
 A route can have a price for each weight, such as up to 7 kg and up to 10 kg. The parcel gets the
 lowest limit that takes it.
 
+Each option says where its price is from and when it was last checked.
+
 The price is the base cost plus the cost per kilogram, with the weight rounded up to a whole
 kilogram and the total rounded to the nearest KES 10.
 
@@ -74,6 +76,7 @@ the parcel is picked up. Nothing follows `delivered` or `delivery_cancelled`.
    itself that Access let them in.
 3. If they approve it, the change goes live and the old and new values are kept in a change log.
    If they reject it, they give a reason.
+4. They can also remove a listed price that is wrong or no longer offered. The change log keeps it.
 
 ## Limits
 

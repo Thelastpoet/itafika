@@ -76,7 +76,13 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" },
       "collection_points": [
         { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
-      ]
+      ],
+      "max_weight_kg": 5,
+      "price_source": {
+        "text": "https://posta.co.ke/... (EMS 0-5 kg with VAT; read 2026-12-22)",
+        "url": "https://posta.co.ke/...",
+        "checked_on": "2026-12-22"
+      }
     }
   ]
 }
@@ -100,6 +106,8 @@ You can also send `package_type`, such as `electronics`, `liquids`, `perishables
 | `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
 | `collection_point` | Where the customer collects it, unless they choose another place. |
 | `collection_points` | Every place in the town where they can collect at this price. |
+| `max_weight_kg` | The heaviest parcel at this price. Missing if no limit is known. |
+| `price_source` | How the price is known: `text`, and when known, `url` and `checked_on` (the day we last checked it). |
 | `not_accepted` | What this transporter refuses to carry. If it is missing, we don't know of anything. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
 

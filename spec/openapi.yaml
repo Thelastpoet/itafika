@@ -686,6 +686,49 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
           description: Submission already reviewed.
 
+  /review/rates/remove:
+    post:
+      tags: [Moderation]
+      summary: Remove one listed price
+      description: |
+        Removes the price for one weight limit of a route, and keeps the old row in the change
+        log (ADR 0040). Quotes already given stay valid until they expire.
+      operationId: removeRate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RateRemovalRequest' }
+      responses:
+        '200':
+          description: The price that was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: object
+                    additionalProperties: true
+                required: [removed]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The reviewer is not signed in through Cloudflare Access.
+        '403':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The request did not come from the review page.
+        '404':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: This price is not listed.
+
   /review/change-log:
     get:
       tags: [Moderation]
@@ -1137,6 +1180,10 @@ components:
             Package types this provider refuses. Absent when none are known, which doesn't
             mean it takes everything (ADR 0037).
           items: { type: string }
+        max_weight_kg:
+          type: number
+          description: The heaviest parcel at this price. Absent when no limit is known (ADR 0039).
+        price_source: { $ref: '#/components/schemas/PriceSource' }
         drop_off_type: { $ref: '#/components/schemas/DropOffType' }
         drop_off_point:
           allOf: [{ $ref: '#/components/schemas/CollectionPoint' }]
@@ -1144,6 +1191,25 @@ components:
             Where the shop takes the parcel. It is in the shop's town, but may not be the
             place sent as `origin_zone_id` (ADR 0032). Absent for `shop_pickup`.
       required: [quote_id, provider_type, provider_name, estimated_cost_kes, estimated_time]
+
+    PriceSource:
+      type: object
+      description: |
+        How the price is known. Absent when the provider's own system gave the price
+        (ADR 0039).
+      properties:
+        text:
+          type: string
+          description: The source as it was recorded, e.g. "I called them, December 2026".
+        url:
+          type: string
+          format: uri
+          description: The web page the price came from, if there is one.
+        checked_on:
+          type: string
+          format: date
+          description: The day Itafika last checked the price against its source. Absent when unknown.
+      required: [text]
 
     CollectionPoint:
       type: object
@@ -1283,20 +1349,39 @@ components:
           maxLength: 500
       required: [note]
 
+    RateRemovalRequest:
+      type: object
+      properties:
+        provider_id: { type: string }
+        origin_zone_id: { type: string }
+        destination_zone_id: { type: string }
+        max_weight_kg:
+          type: [number, 'null']
+          description: The weight limit of the price to remove. Null means the price with no limit.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why the price is removed.
+      required: [provider_id, origin_zone_id, destination_zone_id, max_weight_kg, note]
+
     ChangeLogEntry:
       type: object
       properties:
         id:
           type: integer
         target: { $ref: '#/components/schemas/SubmissionTarget' }
-        operation: { $ref: '#/components/schemas/SubmissionOperation' }
+        operation:
+          type: string
+          enum: [create, update, delete]
         row_key:
           type: string
         before:
           type: [object, 'null']
           additionalProperties: true
         after:
-          type: object
+          type: [object, 'null']
+          description: Null when the row was removed (ADR 0040).
           additionalProperties: true
         source:
           type: string

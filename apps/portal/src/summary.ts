@@ -1,5 +1,6 @@
 import type { Submission } from "@itafika/core";
 
+import { matchesSearch } from "./choices.js";
 import { ZONE_TYPE_OPTIONS } from "./constants.js";
 import { priceText, routeText, weightText, zoneName } from "./format.js";
 import { findRate } from "./submissions.js";
@@ -68,6 +69,28 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
       .map(([field, value]) => `${field.replaceAll("_", " ")}: ${text(current?.[field]) || "blank"} → ${text(value) || "blank"}`),
     problem: current ? null : `We no longer list this ${kind}.`,
   };
+}
+
+/** Listed prices that match every word, for finding one to remove. */
+export function searchRates(reference: ReferenceData, query: string): Array<{ rate: RateRow; title: string; price: string; lines: string[] }> {
+  if (!query.trim()) return [];
+  const zones = new Map(reference.zones.map((zone) => [zone.id, zone]));
+  const providers = new Map(reference.providers.map((provider) => [provider.id, provider.name]));
+  return reference.rates
+    .map((rate) => {
+      const from = zones.get(rate.origin_zone_id) ?? { name: rate.origin_zone_id, town: rate.origin_zone_id };
+      const to = zones.get(rate.destination_zone_id) ?? { name: rate.destination_zone_id, town: rate.destination_zone_id };
+      return {
+        rate,
+        title: routeText(from, to),
+        price: priceText(rate.base_cost_kes, rate.cost_per_kg_kes),
+        lines: [
+          `${providers.get(rate.provider_id) ?? rate.provider_id}, ${weightText(rate.max_weight_kg)}, ${collectionText(rate)}`,
+          `From ${from.name} to ${to.name}`,
+        ],
+      };
+    })
+    .filter(({ title, lines }) => matchesSearch([title, ...lines].join(" "), query));
 }
 
 function summarizeRate(submission: Submission, reference: ReferenceData, waiting: readonly Submission[]): ReviewSummary {

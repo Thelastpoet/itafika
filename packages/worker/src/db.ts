@@ -42,6 +42,7 @@ interface RateRow {
   collection_type: Rate["collection_type"];
   drop_off_type: NonNullable<Rate["drop_off_type"]>;
   source: string;
+  checked_on: string | null;
 }
 
 interface FreshnessRow {
@@ -103,7 +104,7 @@ function toZone(r: ZoneRow): Zone {
 }
 
 function toRate(r: RateRow): Rate {
-  return { ...r, max_weight_kg: r.max_weight_kg ?? undefined };
+  return { ...r, max_weight_kg: r.max_weight_kg ?? undefined, checked_on: r.checked_on ?? undefined };
 }
 
 function toQuote(r: QuoteRow): Quote {
@@ -542,7 +543,7 @@ export async function appendProviderTrackingEvent(
   return result === "not_found" ? "invalid_task_state" : result;
 }
 
-type ChangeLogRow = Omit<ChangeLogEntry, "before" | "after"> & { before: string | null; after: string };
+type ChangeLogRow = Omit<ChangeLogEntry, "before" | "after"> & { before: string | null; after: string | null };
 
 export async function listChangeLog(
   db: D1Database,
@@ -560,6 +561,6 @@ export async function listChangeLog(
   return results.map((row) => ({
     ...row,
     before: row.before === null ? null : (JSON.parse(row.before) as ChangeLogEntry["before"]),
-    after: JSON.parse(row.after) as ChangeLogEntry["after"],
+    after: row.after === null ? null : (JSON.parse(row.after) as ChangeLogEntry["after"]),
   }));
 }

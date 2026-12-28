@@ -30,6 +30,7 @@ export interface RateRow {
   collection_type?: string;
   drop_off_type?: string;
   source: string;
+  checked_on?: string | null;
 }
 
 /** The full lists. Only the review page gets them (ADR 0030). */

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { estimateCostKes, isLighterBand, rateAppliesToWeight } from "@itafika/core";
+import { estimateCostKes, isLighterBand, priceSource, rateAppliesToWeight } from "@itafika/core";
 import type { CollectionPoint, QuoteRequest, Rate, Zone } from "@itafika/core";
 import type {
   BookingOrder,
@@ -78,6 +78,9 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
       const key = JSON.stringify([rate.collection_type, rate.drop_off_type, rate.origin_zone_id, cost, rate.est_time]);
       const option = options.get(key) ?? this.#toQuote(rate, cost);
       options.set(key, option);
+      // One option can cover several places, so it promises no more than all of them do.
+      if (rate.max_weight_kg !== undefined) option.max_weight_kg = Math.min(option.max_weight_kg ?? Infinity, rate.max_weight_kg);
+      if ((rate.checked_on ?? "") < (option.price_source?.checked_on ?? "")) option.price_source = priceSource(rate);
       if (rate.collection_type === "office_pickup") {
         option.collection_points = [...(option.collection_points ?? []), this.#collectionPoint(rate.destination_zone_id)];
       }
@@ -98,6 +101,7 @@ export class StaticRateAdapter implements LogisticsProviderInterface {
       estimated_time: rate.est_time,
       collection_type: rate.collection_type,
       drop_off_type: rate.drop_off_type ?? "office_drop_off",
+      price_source: priceSource(rate),
     };
     if (this.info.reliability_score !== undefined) quote.reliability_score = this.info.reliability_score;
     if (quote.drop_off_type === "office_drop_off" && this.#zonesById.has(rate.origin_zone_id)) {

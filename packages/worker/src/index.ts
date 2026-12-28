@@ -5,6 +5,7 @@ import {
   type ProviderAccount,
   type ProviderBookingStatus,
   type QuoteRequest,
+  type RateRemovalRequest,
   type SubmissionCreateRequest,
   type SubmissionOperation,
   type SubmissionStatus,
@@ -38,6 +39,7 @@ import {
   listSubmissions,
   PlaceIdTaken,
   rejectSubmission,
+  removeRate,
   type ReviewResult,
 } from "./moderation.js";
 import { findListedPrices, listNames } from "./names-service.js";
@@ -272,6 +274,21 @@ async function handleProviderSubmission(request: Request, env: Env, account: Pro
   return await saveSubmission(env, { ...submission, submitted_by: account.display_name });
 }
 
+function readRateRemoval(body: JsonObject): RateRemovalRequest {
+  const { max_weight_kg } = body;
+  // Sent as null for a price with no limit, so a forgotten field can't remove the wrong price.
+  if (max_weight_kg !== null && !(typeof max_weight_kg === "number" && max_weight_kg > 0)) {
+    throw new InvalidRequest("max_weight_kg must be a positive number, or null for a price with no limit");
+  }
+  return {
+    provider_id: requireText(body.provider_id, "provider_id", 200),
+    origin_zone_id: requireText(body.origin_zone_id, "origin_zone_id", 200),
+    destination_zone_id: requireText(body.destination_zone_id, "destination_zone_id", 200),
+    max_weight_kg,
+    note: requireText(body.note, "note", NOTE_MAX_LENGTH),
+  };
+}
+
 function reviewResponse(result: ReviewResult): Response {
   if (result.ok) return json(result.submission);
   switch (result.reason) {
@@ -419,6 +436,14 @@ async function handleReviewData(
   }
   if (collection === "data" && !id) {
     return await route(method, { GET: async () => json(await exportReferenceData(db, now)) });
+  }
+  if (collection === "rates" && id === "remove" && !action) {
+    return await route(method, {
+      POST: async () => {
+        const removed = await removeRate(db, readRateRemoval(await readBody(request)), reviewer, now);
+        return removed ? json({ removed }) : fail("not_found", "This price is not listed", 404);
+      },
+    });
   }
   if (collection !== "submissions") return fail("not_found", "Unknown review path", 404);
   if (!id) {

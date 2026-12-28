@@ -63,6 +63,8 @@ interface ProviderQuote {
   collection_type: CollectionType;       // office_pickup or door_delivery (ADR 0016)
   collection_point?: CollectionPoint;    // for office_pickup, where to collect
   collection_points?: CollectionPoint[]; // every place with the same terms (ADR 0035)
+  max_weight_kg?: number;                // the heaviest parcel at this price (ADR 0039)
+  price_source?: PriceSource;            // for a listed price; leave it out if your system answers
 }
 
 interface BookingOrder {

@@ -6,6 +6,7 @@ export type Mode = components["schemas"]["Mode"];
 export type CollectionType = components["schemas"]["CollectionType"];
 export type DropOffType = components["schemas"]["DropOffType"];
 export type CollectionPoint = components["schemas"]["CollectionPoint"];
+export type PriceSource = components["schemas"]["PriceSource"];
 export type DeliveryOption = components["schemas"]["DeliveryOption"];
 export type Coordinates = components["schemas"]["Coordinates"];
 export type Zone = components["schemas"]["Zone"];
@@ -21,6 +22,7 @@ export type Submission = components["schemas"]["Submission"];
 export type SubmissionDetail = components["schemas"]["SubmissionDetail"];
 export type ModeratorReviewRequest = components["schemas"]["ModeratorReviewRequest"];
 export type ModeratorRejectRequest = components["schemas"]["ModeratorRejectRequest"];
+export type RateRemovalRequest = components["schemas"]["RateRemovalRequest"];
 export type ChangeLogEntry = components["schemas"]["ChangeLogEntry"];
 export type ProviderAccount = components["schemas"]["ProviderAccount"];
 export type ProviderMeResponse = components["schemas"]["ProviderMeResponse"];
@@ -61,6 +63,8 @@ export interface Rate {
   /** Left out, the shop takes the parcel to the provider (ADR 0036). */
   drop_off_type?: DropOffType;
   source: string;
+  /** The day the price was last checked against its source (ADR 0039). */
+  checked_on?: string;
 }
 
 export type QuoteOption = Omit<Quote, "quote_id">;

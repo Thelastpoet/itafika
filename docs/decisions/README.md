@@ -12,7 +12,7 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0004](0004-license.md) | Use the MIT License | Accepted |
 | [0006](0006-rename-shipments-to-deliveries.md) | Say "delivery", not "shipment" | Accepted |
 | [0007](0007-clarify-phase1-validation-and-reserved-fields.md) | Make the contract match what the API does | Accepted |
-| [0008](0008-expose-dataset-freshness.md) | Show when each town was last updated | Accepted |
+| [0008](0008-expose-dataset-freshness.md) | Show when each town was last updated | Partly replaced by 0039 |
 | [0009](0009-define-worker-boundaries.md) | Give each Worker file one job | Accepted |
 | [0010](0010-clarify-adapter-contract-vs-phase1-integration.md) | Say which parts of the adapter contract are in use | Accepted |
 | [0011](0011-require-freshness-for-every-town.md) | Every town has an "updated" date | Accepted |
@@ -43,6 +43,8 @@ down. Read them to find out why Itafika works the way it does. For what it does 
 | [0036](0036-who-brings-the-parcel.md) | A price says who brings the parcel to the transporter | Accepted |
 | [0037](0037-what-a-transporter-refuses.md) | A transporter can list what it refuses to carry | Accepted |
 | [0038](0038-live-adapters-are-registered-in-code.md) | Transporters with their own system are listed in one file | Accepted |
+| [0039](0039-every-quote-says-where-its-price-is-from.md) | Every quote says where its price is from | Accepted |
+| [0040](0040-a-reviewer-can-remove-a-price.md) | A reviewer can remove a price | Accepted |
 
 There is no 0005.
 

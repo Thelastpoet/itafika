@@ -20,7 +20,8 @@ export type ProviderInfo = Provider;
  * adapter that omits it for an office pickup lets the consumer fall back to the
  * route's destination zone. `collection_points` lists every place where the recipient can
  * collect on the same terms (ADR 0035). `drop_off_point` is where the shop takes the parcel
- * (ADR 0032); leave it out when the provider fetches it (ADR 0036).
+ * (ADR 0032); leave it out when the provider fetches it (ADR 0036). `price_source` is for a
+ * listed price; leave it out when the provider's own system answers (ADR 0039).
  */
 export type ProviderQuote = Pick<
   QuoteOption,
@@ -32,6 +33,8 @@ export type ProviderQuote = Pick<
   | "collection_type"
   | "collection_point"
   | "collection_points"
+  | "max_weight_kg"
+  | "price_source"
 >;
 
 export interface BookingOrder {

@@ -339,6 +339,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review/rates/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove one listed price
+         * @description Removes the price for one weight limit of a route, and keeps the old row in the change
+         *     log (ADR 0040). Quotes already given stay valid until they expire.
+         */
+        post: operations["removeRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/change-log": {
         parameters: {
             query?: never;
@@ -625,12 +646,33 @@ export interface components {
              *     mean it takes everything (ADR 0037).
              */
             not_accepted?: string[];
+            /** @description The heaviest parcel at this price. Absent when no limit is known (ADR 0039). */
+            max_weight_kg?: number;
+            price_source?: components["schemas"]["PriceSource"];
             drop_off_type?: components["schemas"]["DropOffType"];
             /**
              * @description Where the shop takes the parcel. It is in the shop's town, but may not be the
              *     place sent as `origin_zone_id` (ADR 0032). Absent for `shop_pickup`.
              */
             drop_off_point?: components["schemas"]["CollectionPoint"];
+        };
+        /**
+         * @description How the price is known. Absent when the provider's own system gave the price
+         *     (ADR 0039).
+         */
+        PriceSource: {
+            /** @description The source as it was recorded, e.g. "I called them, December 2026". */
+            text: string;
+            /**
+             * Format: uri
+             * @description The web page the price came from, if there is one.
+             */
+            url?: string;
+            /**
+             * Format: date
+             * @description The day Itafika last checked the price against its source. Absent when unknown.
+             */
+            checked_on?: string;
         };
         /**
          * @description For `office_pickup`, the zone where the customer collects the parcel. Absent
@@ -714,17 +756,28 @@ export interface components {
         ModeratorRejectRequest: {
             note: string;
         };
+        RateRemovalRequest: {
+            provider_id: string;
+            origin_zone_id: string;
+            destination_zone_id: string;
+            /** @description The weight limit of the price to remove. Null means the price with no limit. */
+            max_weight_kg: number | null;
+            /** @description Why the price is removed. */
+            note: string;
+        };
         ChangeLogEntry: {
             id: number;
             target: components["schemas"]["SubmissionTarget"];
-            operation: components["schemas"]["SubmissionOperation"];
+            /** @enum {string} */
+            operation: "create" | "update" | "delete";
             row_key: string;
             before: {
                 [key: string]: unknown;
             } | null;
+            /** @description Null when the row was removed (ADR 0040). */
             after: {
                 [key: string]: unknown;
-            };
+            } | null;
             source: string;
             changed_by: string;
             submission_id: string | null;
@@ -1737,6 +1790,62 @@ export interface operations {
             };
             /** @description Submission already reviewed. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    removeRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateRemovalRequest"];
+            };
+        };
+        responses: {
+            /** @description The price that was removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description The reviewer is not signed in through Cloudflare Access. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The request did not come from the review page. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description This price is not listed. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

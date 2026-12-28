@@ -1,6 +1,6 @@
 # Status
 
-*Last updated 22 December 2026*
+*Last updated 28 December 2026*
 
 Itafika is an open-source API that gives a shop every way to send a parcel in one call. The
 customer picks one, and the shop books it. The code works, and it is live at
@@ -16,6 +16,10 @@ customer picks one, and the shop books it. The code works, and it is live at
   exact place.
 - **Drop-off and pickup.** You take the parcel to the transporter, or they come to your shop.
 - **A price for each weight.** A route can have different prices for light and heavy parcels.
+- **Where each price is from.** Every option names its source, the day it was last checked and the
+  heaviest parcel it covers.
+- **Pages for busy routes.** The website has a page for each route with three or more
+  transporters, with prices by weight, offices and sources.
 - **Refused parcels.** Say what is in the parcel, and transporters that refuse it are left out.
 - **Booking and tracking.** Book an option, get a tracking ID, and record each step. Only the shop
   or the transporter can change a delivery.
@@ -25,7 +29,7 @@ customer picks one, and the shop books it. The code works, and it is live at
 - **Your own data.** Load your own places, transporters and prices, with your own IDs. The
   [data format](../spec/data/SCHEMA.md) is five lists.
 - **Suggestions and review.** Anyone can send a price or a place without an account. Nothing
-  changes until a reviewer approves it.
+  changes until a reviewer approves it. A reviewer can also remove a price.
 
 ## What the code can't do yet
 
@@ -33,9 +37,8 @@ customer picks one, and the shop books it. The code works, and it is live at
   delivery price between the same two places at the same weight.
 - **Tracking from a transporter's own system.** An adapter can get prices and send bookings, but
   Itafika doesn't ask it where a parcel is.
-- **Removing a price.** The review page can add or correct a price, but not remove one.
 
-These three are next. Other countries, and an app for riders, aren't planned.
+These two are next. Other countries, and an app for riders, aren't planned.
 
 ## The data we provide
 

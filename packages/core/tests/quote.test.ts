@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateCostKes, rateAppliesToWeight } from "../src/quote.js";
+import { estimateCostKes, priceSource, rateAppliesToWeight } from "../src/quote.js";
 
 describe("estimateCostKes", () => {
   it("is the base cost for a flat-rate provider", () => {
@@ -25,5 +25,17 @@ describe("rateAppliesToWeight", () => {
   it("accepts weights at or below the cap and rejects above", () => {
     expect(rateAppliesToWeight({ max_weight_kg: 20 }, 20)).toBe(true);
     expect(rateAppliesToWeight({ max_weight_kg: 20 }, 20.1)).toBe(false);
+  });
+});
+
+describe("priceSource", () => {
+  it("finds the web address in the source and keeps the date", () => {
+    const source = "https://example.com/rates.pdf (0-5 kg; limit from https://example.com/other/; read 2026-12-22)";
+    expect(priceSource({ source, checked_on: "2026-12-22" })).toEqual({ text: source, url: "https://example.com/rates.pdf", checked_on: "2026-12-22" });
+    expect(priceSource({ source: "It's on their website: https://example.com/a." }).url).toBe("https://example.com/a");
+  });
+
+  it("says nothing about a page or a date it doesn't know", () => {
+    expect(priceSource({ source: "I called them, December 2026" })).toEqual({ text: "I called them, December 2026" });
   });
 });

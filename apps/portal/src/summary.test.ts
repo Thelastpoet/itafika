@@ -1,7 +1,7 @@
 import type { Submission } from "@itafika/core";
 import { describe, expect, it } from "vitest";
 
-import { summarize } from "./summary.js";
+import { searchRates, summarize } from "./summary.js";
 import type { ReferenceData } from "./types.js";
 
 const zone = (id: string, name: string, town: string) => ({ id, name, town, county: town, type: "stage" });
@@ -61,5 +61,15 @@ describe("summarize", () => {
 
   it("does not print undefined once the details are removed", () => {
     expect(summarize(suggest("rates", "create", { redacted: true }), reference, []).title).toBe("Details removed");
+  });
+});
+
+describe("searchRates", () => {
+  it("finds a price by town, office and transporter together, and nothing before a search", () => {
+    const found = (query: string) => searchRates(reference, query).map(({ rate }) => rate.provider_id);
+    expect(found("nairobi nakuru")).toEqual(["mololine", "posta"]);
+    expect(found("plaza POSTA")).toEqual(["posta"]);
+    expect(found("kisumu")).toEqual([]);
+    expect(found("  ")).toEqual([]);
   });
 });

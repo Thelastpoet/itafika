@@ -58,7 +58,8 @@ One row for each transporter, start, destination and weight limit.
 | `max_weight_kg` | number | The heaviest parcel at this price. Leave blank if there's no limit. |
 | `collection_type` | enum | `office_pickup` or `door_delivery`. |
 | `drop_off_type` | enum | **Optional.** `office_drop_off` if the shop takes the parcel to them, or `shop_pickup` if they come for it. Blank means `office_drop_off` (ADR 0036). |
-| `source` | string | How the price is known, e.g. `Asked at the Nyeri stage, December 2026`. |
+| `source` | string | How the price is known, e.g. `Asked at the Nyeri stage, December 2026`. Quotes show it, so leave out private details (ADR 0039). |
+| `checked_on` | date | **Optional.** `YYYY-MM-DD`, the day the price was last checked against its source. If it is blank and the source has `read YYYY-MM-DD`, that date is used. |
 
 **How prices are calculated:** `Total Cost = base_cost + (weight rounded up to a whole kg * cost_per_kg)`, rounded to the nearest 10 KES.
 

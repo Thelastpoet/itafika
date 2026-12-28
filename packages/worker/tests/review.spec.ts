@@ -21,7 +21,7 @@ beforeAll(async () => {
 
 describe("who can open the review page", () => {
 	it("refuses the page and every action without a Cloudflare Access sign-in", async () => {
-		for (const path of ["/review", "/review/", "/review/submissions", `/review/submissions/${id}`, "/review/change-log"]) {
+		for (const path of ["/review", "/review/", "/review/submissions", `/review/submissions/${id}`, "/review/change-log", "/review/rates/remove"]) {
 			expect((await open(path)).status, path).toBe(401);
 		}
 		for (const action of ["approve", "reject"]) {
@@ -84,5 +84,51 @@ describe("reviewing", () => {
 		const res = await approve(await reviewer());
 		expect(res.status).toBe(200);
 		expect(((await res.json()) as { reviewed_by: string }).reviewed_by).toBe("reviewer@example.com");
+	});
+});
+
+describe("removing a listed price", () => {
+	const key = { provider_id: "gone", origin_zone_id: "RM_A", destination_zone_id: "RM_B" };
+	const remove = async (body: object, headers?: Record<string, string>) =>
+		SELF.fetch(`${BASE}/review/rates/remove`, { method: "POST", headers: headers ?? (await reviewer()), body: JSON.stringify(body) });
+	const limits = async () =>
+		(await env.itafika.prepare("SELECT max_weight_kg FROM rates WHERE provider_id = 'gone' ORDER BY max_weight_kg").all<{ max_weight_kg: number | null }>()).results.map((r) => r.max_weight_kg);
+
+	beforeAll(async () => {
+		const rate = (limit: string, cost: number) =>
+			env.itafika.prepare(
+				`INSERT INTO rates (provider_id, origin_zone_id, destination_zone_id, base_cost_kes, cost_per_kg_kes, est_time, max_weight_kg, source) VALUES ('gone','RM_A','RM_B',${cost},0,'today',${limit},'test')`,
+			);
+		await env.itafika.batch([
+			env.itafika.prepare("INSERT INTO modes (id, label, source) VALUES ('rm_bus', 'Bus', 'test')"),
+			env.itafika.prepare("INSERT INTO providers (id, name, type) VALUES ('gone', 'Gone', 'rm_bus')"),
+			env.itafika.prepare("INSERT INTO zones (id, name, type, town) VALUES ('RM_A', 'A', 'stage', 'A'), ('RM_B', 'B', 'stage', 'B')"),
+			rate("5", 200),
+			rate("10", 300),
+			rate("NULL", 400),
+		]);
+	});
+
+	it("needs a sign-in, the review page, a reason and an exact weight limit", async () => {
+		const body = { ...key, max_weight_kg: 5, note: "They no longer offer it" };
+		expect((await remove(body, { origin: BASE })).status).toBe(401);
+		expect((await remove(body, await reviewer("https://evil.example.com"))).status).toBe(403);
+		expect((await remove({ ...body, note: "" })).status).toBe(400);
+		expect((await remove({ ...key, note: "x" })).status).toBe(400);
+		expect((await remove({ ...body, max_weight_kg: 7 })).status).toBe(404);
+		expect(await limits()).toEqual([null, 5, 10]);
+	});
+
+	it("removes only that weight's price, and logs what it was and who removed it", async () => {
+		expect((await remove({ ...key, max_weight_kg: 5, note: "They no longer offer it" })).status).toBe(200);
+		expect(await limits()).toEqual([null, 10]);
+		expect((await remove({ ...key, max_weight_kg: null, note: "The price is wrong" })).status).toBe(200);
+		expect(await limits()).toEqual([10]);
+		expect((await remove({ ...key, max_weight_kg: 5, note: "again" })).status).toBe(404);
+
+		const res = await SELF.fetch(`${BASE}/review/change-log?target=rates&row_key=${encodeURIComponent("gone|RM_A|RM_B|5")}`, { headers: await reviewer() });
+		const { changes } = (await res.json()) as { changes: object[] };
+		expect(changes).toHaveLength(1);
+		expect(changes[0]).toMatchObject({ operation: "delete", before: { base_cost_kes: 200 }, after: null, source: "They no longer offer it", changed_by: "reviewer@example.com" });
 	});
 });

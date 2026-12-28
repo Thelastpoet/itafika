@@ -139,6 +139,10 @@ for (const [index, row] of rates.entries()) {
 
   if (!dropOffTypes.has(row.drop_off_type ?? "")) errors.push(`${context}: invalid drop_off_type "${row.drop_off_type}"`);
 
+  if (row.checked_on && !dateRe.test(row.checked_on)) {
+    errors.push(`${context}: invalid checked_on "${row.checked_on}", expected YYYY-MM-DD`);
+  }
+
   if (row.provider_id && !providerIds.has(row.provider_id)) errors.push(`${context}: unknown provider_id "${row.provider_id}"`);
   if (row.origin_zone_id && !zoneIds.has(row.origin_zone_id)) errors.push(`${context}: unknown origin_zone_id "${row.origin_zone_id}"`);
   if (row.destination_zone_id && !zoneIds.has(row.destination_zone_id)) errors.push(`${context}: unknown destination_zone_id "${row.destination_zone_id}"`);
