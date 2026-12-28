@@ -43,13 +43,18 @@ const statements = [
   "DELETE FROM modes;",
   "DELETE FROM zones;",
   "DELETE FROM freshness;",
-  insert("zones", ["id", "name", "type", "town", "county", "lat", "lng"], readCsv("zones.csv")),
+  insert("zones", ["id", "name", "type", "town", "county", "lat", "lng", "directions", "phone", "hours", "directions_checked_on", "phone_checked_on", "hours_checked_on"], readCsv("zones.csv")),
   insert("modes", ["id", "label", "description", "source"], readCsv("modes.csv")),
-  insert("providers", ["id", "name", "type", "reliability_score", "not_accepted"], readCsv("providers.csv")),
+  insert("providers", ["id", "name", "type", "reliability_score", "not_accepted", "accepted", "accepted_with_conditions", "max_size"], readCsv("providers.csv")),
   insert(
     "rates",
-    ["provider_id", "origin_zone_id", "destination_zone_id", "base_cost_kes", "cost_per_kg_kes", "est_time", "max_weight_kg", "collection_type", "drop_off_type", "source"],
-    readCsv("rates.csv").map((row) => ({ ...row, drop_off_type: row.drop_off_type || "office_drop_off" })),
+    ["provider_id", "origin_zone_id", "destination_zone_id", "base_cost_kes", "cost_per_kg_kes", "est_time", "max_weight_kg", "collection_type", "drop_off_type", "source", "checked_on"],
+    // A list without the date still has it in sources that end "read 2026-12-22", as migration 0019 does.
+    readCsv("rates.csv").map((row) => ({
+      ...row,
+      drop_off_type: row.drop_off_type || "office_drop_off",
+      checked_on: row.checked_on || row.source.match(/read (\d{4}-\d{2}-\d{2})/)?.[1],
+    })),
   ),
   insert("freshness", ["town", "last_updated"], readCsv("freshness.csv")),
 ];

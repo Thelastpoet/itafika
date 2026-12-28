@@ -26,6 +26,7 @@ The website forwards the contribution pages to the Worker, so visitors stay on o
 A price from an office or stage counts for every shop in that town, because the shop takes the
 parcel there. A rider who comes to the shop is priced only from the exact place. In the same way,
 the customer can collect anywhere in their town, but door delivery is only to the exact place sent.
+A shop can ask for the door prices in a whole town, and each one then names the place it is for.
 
 Prices come from the database unless the transporter has its own system. To connect one, write its
 adapter and add it to `packages/worker/src/providers.ts`
@@ -34,11 +35,16 @@ adapter and add it to `packages/worker/src/providers.ts`
 A route can have a price for each weight, such as up to 7 kg and up to 10 kg. The parcel gets the
 lowest limit that takes it.
 
+Each option says where its price is from and when it was last checked.
+
 The price is the base cost plus the cost per kilogram, with the weight rounded up to a whole
 kilogram and the total rounded to the nearest KES 10.
 
 `GET /v1/options` answers an earlier question: who delivers to this town at all? It needs no
 weight, and its prices are only a starting point.
+
+`GET /v1/directory` lists towns, offices and transporters, without prices. The website's town and
+transporter pages come from it.
 
 ## Booking
 
@@ -74,13 +80,15 @@ the parcel is picked up. Nothing follows `delivered` or `delivery_cancelled`.
    itself that Access let them in.
 3. If they approve it, the change goes live and the old and new values are kept in a change log.
    If they reject it, they give a reason.
+4. They can also remove a listed price that is wrong or no longer offered. The change log keeps it.
+5. They can see which prices people say are wrong, and which searches found nothing.
 
 ## Limits
 
 | What | Limit for one internet address |
 |------|--------------------------------|
-| Looking up prices (`/v1/quotes`, `/v1/options`, `/v1/listed-price`) | 120 a minute |
-| Sending suggestions | 20 a minute |
+| Looking up prices (`/v1/quotes`, `/v1/prices`, `/v1/options`, `/v1/listed-price`) | 120 a minute |
+| Sending suggestions, and reporting wrong prices | 20 a minute |
 
 ## What is stored, and for how long
 
@@ -91,6 +99,7 @@ A job runs every day at 02:10 UTC. It backs up the prices and places, then clean
 | Places, transporters, prices and the change log | For good |
 | Quotes nobody booked | 7 days |
 | Deliveries and tracking history | For good. They hold the shop's order reference, not customer details |
+| Reports of wrong prices and searches with no price | 365 days. They hold nothing about the person |
 | Rejected suggestions | 365 days after the decision |
 | Approved suggestions | The contents and the sender's name are removed after 365 days. The change log stays |
 | Tokens of transporters that were switched off | 90 days |

@@ -14,8 +14,9 @@ import {
 } from "./contribute.js";
 import { matchRoute, routeTitle } from "./router.js";
 import type { RouteName } from "./router.js";
+import { Menu } from "./menu.js";
 import { Review } from "./review.js";
-import type { PortalContext, RouteProps } from "./types.js";
+import type { PortalContext, RouteProps, Sent } from "./types.js";
 import { Link, Panel, classNames, errorText } from "./ui.js";
 
 const PAGES: Record<RouteName, React.ComponentType<RouteProps>> = {
@@ -47,7 +48,7 @@ export default function App() {
   const [names, setNames] = useState<ListedNames | null>(null);
   const [namesError, setNamesError] = useState<string | null>(null);
   const [contributorName, setContributorName] = useState("");
-  const [sentItems, setSentItems] = useState<string[]>([]);
+  const [sent, setSent] = useState<Sent | null>(null);
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname);
@@ -99,16 +100,17 @@ export default function App() {
     refreshNames,
     contributorName,
     setContributorName,
-    sentItems,
-    setSentItems,
+    sent,
+    setSent,
     navigate,
   };
 
+  const menu = useRef<HTMLDialogElement>(null);
   const Page = PAGES[route];
 
   return (
     <>
-      <header className="site-header">
+      <header className={classNames("site-header", !reviewing && "has-bars")}>
         <div className="wrap">
           <a href="/" className="name">
             Itafika
@@ -122,9 +124,17 @@ export default function App() {
               </Link>
             )}
           </nav>
+          {reviewing ? null : (
+            <button className="bars" type="button" aria-label="Open menu" aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>
+              <i />
+              <i />
+              <i />
+            </button>
+          )}
         </div>
       </header>
-      <main className={classNames(reviewing ? "review" : "public", route === "contribute-home" && "home")}>
+      {reviewing ? null : <Menu menu={menu} path={path} navigate={navigate} />}
+      <main className={classNames(reviewing ? "review" : "public", (route === "contribute-home" || route === "contribute-success") && "home")}>
         <div className="wrap">
           <h1 ref={heading} tabIndex={-1}>
             {title}

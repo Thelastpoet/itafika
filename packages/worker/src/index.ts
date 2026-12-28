@@ -1,10 +1,13 @@
 import {
   isPhysicalTrackingStatus,
   isTrackingStatus,
+  type CollectionType,
   type DeliveryRequest,
+  type PriceReportReason,
   type ProviderAccount,
   type ProviderBookingStatus,
   type QuoteRequest,
+  type RateRemovalRequest,
   type SubmissionCreateRequest,
   type SubmissionOperation,
   type SubmissionStatus,
@@ -25,11 +28,13 @@ import {
   trackDelivery,
 } from "./db.js";
 import { bookDelivery } from "./delivery-service.js";
+import { getTown, getTransporter, listDirectory } from "./directory-service.js";
 import {
   exportReferenceData,
   referenceExportArchiveKey,
   writeReferenceExportSnapshot,
 } from "./export-service.js";
+import { closePriceReport, listEmptySearches, listPriceReports, reportPrice } from "./feedback-service.js";
 import { runDailyMaintenance } from "./maintenance.js";
 import {
   approveSubmission,
@@ -38,6 +43,7 @@ import {
   listSubmissions,
   PlaceIdTaken,
   rejectSubmission,
+  removeRate,
   type ReviewResult,
 } from "./moderation.js";
 import { findListedPrices, listNames } from "./names-service.js";
@@ -50,7 +56,7 @@ import {
   getProviderBooking,
   listProviderBookings,
 } from "./provider-service.js";
-import { createQuotes } from "./quote-service.js";
+import { createQuotes, listPrices } from "./quote-service.js";
 import {
   clampLimit,
   isQuoteId,
@@ -66,6 +72,8 @@ const SUBMISSION_TARGETS: readonly SubmissionTarget[] = ["rates", "zones", "prov
 const SUBMISSION_OPERATIONS: readonly SubmissionOperation[] = ["create", "update"];
 const SUBMISSION_STATUSES: readonly SubmissionStatus[] = ["pending", "approved", "rejected"];
 const PROVIDER_BOOKING_STATUSES: readonly ProviderBookingStatus[] = ["pending", "accepted", "rejected", "expired"];
+const COLLECTION_TYPES: readonly CollectionType[] = ["office_pickup", "door_delivery"];
+const REPORT_REASONS: readonly PriceReportReason[] = ["wrong_price", "not_offered", "wrong_place"];
 const SUBMISSION_SOURCE_MAX_LENGTH = 500;
 const SUBMITTED_BY_MAX_LENGTH = 120;
 const PACKAGE_TYPE_MAX_LENGTH = 60;
@@ -142,12 +150,12 @@ async function asProvider(
   return await handler(account);
 }
 
-async function handleQuotes(request: Request, env: Env): Promise<Response> {
-  const body = await readBody(request);
+function readQuoteRequest(body: JsonObject): QuoteRequest {
   const { origin_zone_id, package_weight_kg } = body;
   const destination_zone_id = body.destination_zone_id ?? undefined;
   const destination_town = body.destination_town ?? undefined;
   const package_type = body.package_type ?? undefined;
+  const include_door_delivery = body.include_door_delivery ?? false;
   if (typeof origin_zone_id !== "string") throw new InvalidRequest("origin_zone_id is required");
   if ((destination_zone_id === undefined) === (destination_town === undefined)) {
     throw new InvalidRequest("send either destination_zone_id or destination_town");
@@ -158,15 +166,19 @@ async function handleQuotes(request: Request, env: Env): Promise<Response> {
   if (typeof package_weight_kg !== "number" || !Number.isFinite(package_weight_kg) || package_weight_kg <= 0) {
     throw new InvalidRequest("package_weight_kg must be a positive number");
   }
+  if (typeof include_door_delivery !== "boolean") throw new InvalidRequest("include_door_delivery must be true or false");
 
   const quoteRequest: QuoteRequest = { origin_zone_id, package_weight_kg };
   if (destination_zone_id !== undefined) quoteRequest.destination_zone_id = destination_zone_id as string;
   else quoteRequest.destination_town = destination_town as string;
   if (package_type !== undefined) quoteRequest.package_type = requireText(package_type, "package_type", PACKAGE_TYPE_MAX_LENGTH);
 
-  const result = await createQuotes(env, quoteRequest);
-  if (!result.ok) return fail("not_found", "A zone ID or the town is unknown", 404);
-  return json(result.body);
+  if (include_door_delivery) quoteRequest.include_door_delivery = true;
+  return quoteRequest;
+}
+
+function quoteResponse(result: { ok: true; body: object } | { ok: false }): Response {
+  return result.ok ? json(result.body) : fail("not_found", "A zone ID or the town is unknown", 404);
 }
 
 /** Stores references only. Customer contact details stay with the shop (ADR 0025). */
@@ -272,6 +284,19 @@ async function handleProviderSubmission(request: Request, env: Env, account: Pro
   return await saveSubmission(env, { ...submission, submitted_by: account.display_name });
 }
 
+function readRateRemoval(body: JsonObject): RateRemovalRequest {
+  const { rate } = body;
+  if (!isObject(rate)) throw new InvalidRequest("rate must be the price to remove, as /review/data lists it");
+  const { max_weight_kg } = rate;
+  // Sent as null for a price with no limit, so a forgotten field can't remove the wrong price.
+  if (max_weight_kg !== null && !(typeof max_weight_kg === "number" && max_weight_kg > 0)) {
+    throw new InvalidRequest("max_weight_kg must be a positive number, or null for a price with no limit");
+  }
+  for (const field of ["provider_id", "origin_zone_id", "destination_zone_id"]) requireText(rate[field], field, 200);
+  requireOneOf(rate.collection_type, COLLECTION_TYPES, "collection_type");
+  return { rate, note: requireText(body.note, "note", NOTE_MAX_LENGTH) };
+}
+
 function reviewResponse(result: ReviewResult): Response {
   if (result.ok) return json(result.submission);
   switch (result.reason) {
@@ -281,6 +306,8 @@ function reviewResponse(result: ReviewResult): Response {
       return fail("already_reviewed", "submission is not pending", 409);
     case "row_exists":
       return fail("row_exists", "submission target already exists", 409);
+    case "row_changed":
+      return fail("row_changed", "The listing changed. Review the latest details before approving again.", 409);
     case "row_missing":
       return fail("row_missing", "submission target does not exist", 404);
     case "invalid_payload":
@@ -317,6 +344,8 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
       return await route(method, { GET: async () => json({ modes: await listModes(db) }) });
     case "/v1/names":
       return await route(method, { GET: async () => json(await listNames(db)) });
+    case "/v1/directory":
+      return await route(method, { GET: async () => json(await listDirectory(db)) });
     case "/v1/listed-price":
       return await route(method, {
         GET: () =>
@@ -339,7 +368,26 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
           }),
       });
     case "/v1/quotes":
-      return await route(method, { POST: () => asPriceLookup(request, env, () => handleQuotes(request, env)) });
+      return await route(method, {
+        POST: () => asPriceLookup(request, env, async () => quoteResponse(await createQuotes(env, readQuoteRequest(await readBody(request))))),
+      });
+    case "/v1/prices":
+      return await route(method, {
+        GET: () =>
+          asPriceLookup(request, env, async () => {
+            const door = query("include_door_delivery");
+            const prices = await listPrices(
+              env,
+              readQuoteRequest({
+                origin_zone_id: query("origin_zone_id"),
+                destination_town: query("destination_town"),
+                package_weight_kg: Number(query("package_weight_kg")),
+                include_door_delivery: door === "true" || (door === "false" ? false : door),
+              }),
+            );
+            return quoteResponse(prices);
+          }),
+      });
     case "/v1/deliveries":
       return await route(method, { POST: () => handleCreateDelivery(request, env) });
     case "/v1/submissions":
@@ -361,12 +409,34 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
   }
 
   const [, , collection, id, action, extra] = url.pathname.split("/").map(decodeURIComponent);
+  if (collection === "directory" && id && action && extra === undefined) return await handleDirectory(method, db, id, action);
+  if (collection === "quotes" && id && action === "reports" && extra === undefined) {
+    return await route(method, { POST: () => handlePriceReport(request, env, id) });
+  }
   if (collection === "deliveries" && id && extra === undefined) return await handleDelivery(request, env, id, action);
 
   const booking = url.pathname.match(/^\/v1\/provider\/bookings\/([^/]+)(?:\/(accept|reject|events))?$/);
   if (booking) return await handleProviderBooking(request, env, decodeURIComponent(booking[1]!), booking[2]);
 
   return fail("not_found", "Unknown API path", 404);
+}
+
+async function handleDirectory(method: string, db: D1Database, list: string, name: string): Promise<Response> {
+  const find = list === "towns" ? getTown : list === "transporters" ? getTransporter : null;
+  if (!find) return fail("not_found", "Unknown API path", 404);
+  return await route(method, {
+    GET: async () => {
+      const details = await find(db, name);
+      return details ? json(details) : fail("not_found", `Unknown ${list === "towns" ? "town" : "transporter"}`, 404);
+    },
+  });
+}
+
+async function handlePriceReport(request: Request, env: Env, quoteId: string): Promise<Response> {
+  if (await isOverLimit(request, env.submission_limit)) return fail("rate_limited", "too many reports, try again in a minute", 429);
+  const reason = requireOneOf((await readBody(request)).reason, REPORT_REASONS, "reason");
+  const found = isQuoteId(quoteId) && (await reportPrice(env.itafika, quoteId, reason, new Date().toISOString()));
+  return found ? new Response(null, { status: 204 }) : fail("not_found", "Unknown quote", 404);
 }
 
 /**
@@ -420,6 +490,29 @@ async function handleReviewData(
   if (collection === "data" && !id) {
     return await route(method, { GET: async () => json(await exportReferenceData(db, now)) });
   }
+  if (collection === "rates" && id === "remove" && !action) {
+    return await route(method, {
+      POST: async () => {
+        const result = await removeRate(db, readRateRemoval(await readBody(request)), reviewer, now);
+        if (result.ok) return json({ removed: result.removed });
+        return result.reason === "not_found"
+          ? fail("not_found", "This price is not listed", 404)
+          : fail("rate_changed", "This price has changed since you opened it, so it was not removed. Check the new one.", 409);
+      },
+    });
+  }
+  if (collection === "empty-searches" && !id) {
+    return await route(method, { GET: async () => json({ searches: await listEmptySearches(db, limit) }) });
+  }
+  if (collection === "reports" && !id) {
+    return await route(method, { GET: async () => json({ reports: await listPriceReports(db, limit) }) });
+  }
+  if (collection === "reports" && action === "close") {
+    return await route(method, {
+      POST: async () =>
+        (await closePriceReport(db, Number(id), reviewer, now)) ? new Response(null, { status: 204 }) : fail("not_found", "Unknown report", 404),
+    });
+  }
   if (collection !== "submissions") return fail("not_found", "Unknown review path", 404);
   if (!id) {
     return await route(method, {
@@ -441,8 +534,10 @@ async function handleReviewData(
     case "approve":
       return await route(method, {
         POST: async () => {
-          const note = readOptionalNote(await readBody(request, { optional: true }));
-          return reviewResponse(await approveSubmission(db, id, reviewer, note ?? null, now));
+          const body = await readBody(request, { optional: true });
+          const expected = body.current_row;
+          if (expected != null && !isObject(expected)) throw new InvalidRequest("current_row must be an object");
+          return reviewResponse(await approveSubmission(db, id, reviewer, readOptionalNote(body) ?? null, now, expected));
         },
       });
     case "reject":

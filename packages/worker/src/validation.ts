@@ -1,3 +1,5 @@
+import { phoneNumber } from "@itafika/core";
+
 import { QUOTE_ID_RE, TRACKING_ID_RE } from "./policy.js";
 
 export const NOTE_MAX_LENGTH = 500;
@@ -21,6 +23,11 @@ export function parseText(value: unknown, maxLength = 200): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text.length === 0 || text.length > maxLength ? null : text;
+}
+
+export function parsePhone(value: unknown): string | null {
+  const text = parseText(value);
+  return text === null ? null : phoneNumber(text);
 }
 
 export function parseShopOrderRef(value: unknown): string | null {

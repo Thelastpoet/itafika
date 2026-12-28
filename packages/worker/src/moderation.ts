@@ -1,4 +1,6 @@
+import { formatConditions, parseConditions } from "@itafika/core";
 import type {
+  RateRemovalRequest,
   Submission,
   SubmissionCreateRequest,
   SubmissionDetail,
@@ -8,7 +10,7 @@ import type {
 } from "@itafika/core";
 
 import { createSubmissionId, REDACTION_MARKER } from "./policy.js";
-import { parseText } from "./validation.js";
+import { parsePhone, parseText } from "./validation.js";
 
 export type { Submission, SubmissionOperation, SubmissionStatus, SubmissionTarget } from "@itafika/core";
 export type SubmissionInput = SubmissionCreateRequest;
@@ -27,6 +29,7 @@ interface TargetRules {
 }
 
 const SOURCE_MAX_LENGTH = 500;
+const CONDITIONS_MAX_LENGTH = 1000;
 const SLUG_ID_RE = /^[a-z][a-z0-9_]*$/;
 const ZONE_ID_RE = /^ZONE_[A-Z0-9]+_(CBD|STG|RES)_[0-9]{2,6}$/;
 const ZONE_TYPES = new Set<unknown>(["cbd_hub", "stage", "residential_area"]);
@@ -43,6 +46,33 @@ function parseId(value: unknown, format: RegExp, operation: SubmissionOperation)
   return id !== null && (operation === "update" || format.test(id)) ? id : null;
 }
 
+/**
+ * Reads the optional text fields of a payload. One left out of an update stays as it is, and null
+ * clears it. Returns null if any is not valid.
+ */
+function parseOptional(payload: Payload, fields: Record<string, (value: unknown) => string | null>): ReferenceRow | null {
+  const row: ReferenceRow = {};
+  for (const [field, parse] of Object.entries(fields)) {
+    if (payload[field] === undefined) continue;
+    row[field] = payload[field] === null ? null : parse(payload[field]);
+    if (row[field] === null && payload[field] !== null) return null;
+  }
+  return row;
+}
+
+function parsePackageTypes(value: unknown): string | null {
+  const types = parseText(value, SOURCE_MAX_LENGTH);
+  return types !== null && PACKAGE_TYPES_RE.test(types) ? types : null;
+}
+
+function parseConditionList(value: unknown): string | null {
+  const conditions = parseConditions(parseText(value, CONDITIONS_MAX_LENGTH) ?? "");
+  return conditions && formatConditions(conditions);
+}
+
+/** What someone needs before they go to a place, each with the day it was checked (ADR 0042). */
+const PLACE_DETAILS = ["directions", "phone", "hours"];
+
 function isWholeKes(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
@@ -53,8 +83,8 @@ function isNumberBetween(value: unknown, min: number, max: number): value is num
 
 const TARGETS: Record<SubmissionTarget, TargetRules> = {
   rates: {
-    // The weight limit is part of the key: a route has one price for each weight band (ADR 0034).
-    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id", "max_weight_kg"],
+    // A route has one price for each weight band (ADR 0034) and way to collect (ADR 0041).
+    keyColumns: ["provider_id", "origin_zone_id", "destination_zone_id", "max_weight_kg", "collection_type"],
     parse(p) {
       const provider_id = parseText(p.provider_id);
       const origin_zone_id = parseText(p.origin_zone_id);
@@ -98,7 +128,15 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       const { lat, lng } = p;
       if (id === null || name === null || town === null || county === null) return null;
       if (!ZONE_TYPES.has(p.type)) return null;
-      const row = { id, name, type: p.type as string, town, county };
+      const details = parseOptional(p, {
+        directions: (value) => parseText(value),
+        phone: parsePhone,
+        hours: (value) => parseText(value),
+      });
+      if (details === null) return null;
+      const row = { id, name, type: p.type as string, town, county, ...details };
+      // Left out of an update, the map location stays as it is.
+      if (operation === "update" && lat === undefined && lng === undefined) return row;
       if (lat === null && lng === null) return { ...row, lat, lng };
       if (!isNumberBetween(lat, -5, 5) || !isNumberBetween(lng, 33, 42)) return null;
       return { ...row, lat, lng };
@@ -111,15 +149,16 @@ const TARGETS: Record<SubmissionTarget, TargetRules> = {
       const id = parseId(p.id, SLUG_ID_RE, operation);
       const name = parseText(p.name);
       const type = parseText(p.type);
-      const reliability_score = p.reliability_score ?? null;
+      const { reliability_score = operation === "create" ? null : undefined } = p;
       if (id === null || name === null || type === null) return null;
-      if (reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
-      const row = { id, name, type, reliability_score };
-      // Left out of an update, it stays as it is.
-      if (p.not_accepted === undefined) return row;
-      const not_accepted = p.not_accepted === null ? null : parseText(p.not_accepted, SOURCE_MAX_LENGTH);
-      if (p.not_accepted !== null && (not_accepted === null || !PACKAGE_TYPES_RE.test(not_accepted))) return null;
-      return { ...row, not_accepted };
+      if (reliability_score !== undefined && reliability_score !== null && !isNumberBetween(reliability_score, 0, 1)) return null;
+      const limits = parseOptional(p, {
+        not_accepted: parsePackageTypes,
+        accepted: parsePackageTypes,
+        accepted_with_conditions: parseConditionList,
+        max_size: (value) => parseText(value),
+      });
+      return limits && { id, name, type, ...(reliability_score !== undefined && { reliability_score }), ...limits };
     },
     references: (row) => [{ table: "modes", id: String(row.type) }],
   },
@@ -154,6 +193,8 @@ async function loadRow(db: D1Database, target: SubmissionTarget, row: ReferenceR
     .bind(...keyColumns.map((column) => row[column]))
     .first<Payload>();
 }
+
+const rowKeyOf = (target: SubmissionTarget, row: ReferenceRow) => TARGETS[target].keyColumns.map((column) => row[column]).join("|");
 
 async function referencesExist(db: D1Database, target: SubmissionTarget, row: ReferenceRow): Promise<boolean> {
   const references = TARGETS[target].references(row);
@@ -251,7 +292,7 @@ export async function getSubmissionDetails(db: D1Database, id: string): Promise<
 
 export type ReviewResult =
   | { ok: true; submission: Submission }
-  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" | "row_exists" | "row_missing" };
+  | { ok: false; reason: "not_found" | "already_reviewed" | "invalid_payload" | "row_exists" | "row_missing" | "row_changed" };
 
 // True only inside the batch that approved the submission: approved, not yet logged.
 // If two reviewers act together, the second batch matches nothing.
@@ -299,28 +340,44 @@ export async function approveSubmission(
   reviewer: string,
   reviewNote: string | null,
   now: string,
+  expected?: Payload | null,
 ): Promise<ReviewResult> {
   const submission = await getSubmission(db, id);
   if (!submission) return { ok: false, reason: "not_found" };
   if (submission.status !== "pending") return { ok: false, reason: "already_reviewed" };
 
   const { target, operation } = submission;
-  const row = TARGETS[target].parse(submission.payload, operation);
-  if (row === null) return { ok: false, reason: "invalid_payload" };
+  const suggested = TARGETS[target].parse(submission.payload, operation);
+  if (suggested === null) return { ok: false, reason: "invalid_payload" };
+  // Approving a price or a place's details is checking them, but only those sent (ADR 0039, ADR 0042).
+  const today = now.slice(0, 10);
+  const row: ReferenceRow = { ...suggested };
+  if (target === "rates") row.checked_on = today;
+  if (target === "zones") {
+    for (const detail of PLACE_DETAILS) if (detail in suggested) row[`${detail}_checked_on`] = suggested[detail] === null ? null : today;
+  }
 
   const currentRow = await loadRow(db, target, row);
   if (operation === "create" && currentRow) return { ok: false, reason: "row_exists" };
   if (operation === "update" && !currentRow) return { ok: false, reason: "row_missing" };
   if (!(await referencesExist(db, target, row))) return { ok: false, reason: "invalid_payload" };
 
-  const rowKey = TARGETS[target].keyColumns.map((column) => row[column]).join("|");
+  // Use database column names only. Check the same snapshot again inside the
+  // batch so an intervening edit cannot approve, write or log a stale suggestion.
+  const snapshot = currentRow as ReferenceRow | null;
+  const columns = Object.keys(snapshot ?? {});
+  if (snapshot && (!expected || columns.some((key) => expected[key] !== snapshot[key]))) {
+    return { ok: false, reason: "row_changed" };
+  }
+  const guard = snapshot ? ` AND EXISTS (SELECT 1 FROM ${target} WHERE ${matches(columns)})` : "";
+  const rowKey = rowKeyOf(target, row);
   try {
     const [approved] = await db.batch([
       db
         .prepare(
-          "UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'",
+          "UPDATE submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'" + guard,
         )
-        .bind(reviewer, now, reviewNote, id),
+        .bind(reviewer, now, reviewNote, id, ...Object.values(snapshot ?? {})),
       writeRow(db, submission, row),
       ...markTownReviewed(db, submission, row, now),
       db
@@ -342,7 +399,10 @@ export async function approveSubmission(
           id,
         ),
     ]);
-    if (approved.meta.changes === 0) return { ok: false, reason: "already_reviewed" };
+    if (approved.meta.changes === 0) {
+      const pending = (await getSubmission(db, id))?.status === "pending";
+      return { ok: false, reason: pending ? "row_changed" : "already_reviewed" };
+    }
   } catch (error) {
     // Another submission created the same row, or removed one this row points at, after the checks above.
     if (error instanceof Error && /UNIQUE constraint/i.test(error.message)) return { ok: false, reason: "row_exists" };
@@ -351,6 +411,35 @@ export async function approveSubmission(
   }
 
   return { ok: true, submission: (await getSubmission(db, id))! };
+}
+
+/**
+ * Removes one listed price and keeps it in the change log (ADR 0040). `rate` is the row the reviewer
+ * saw. If another reviewer has corrected it since, it stays.
+ */
+export async function removeRate(
+  db: D1Database,
+  { rate, note }: RateRemovalRequest,
+  reviewer: string,
+  now: string,
+): Promise<{ ok: true; removed: Payload } | { ok: false; reason: "not_found" | "rate_changed" }> {
+  const current = (await loadRow(db, "rates", rate as ReferenceRow)) as ReferenceRow | null;
+  if (!current) return { ok: false, reason: "not_found" };
+  const columns = Object.keys(current);
+  if (columns.some((column) => rate[column] !== current[column])) return { ok: false, reason: "rate_changed" };
+
+  // Both statements look for the whole row, so a change made since the check above also stops them.
+  const values = columns.map((column) => current[column]);
+  const [logged] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO change_log (target, operation, row_key, before, after, source, changed_by, submission_id, changed_at)
+         SELECT 'rates', 'delete', ?, ?, NULL, ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM rates WHERE ${matches(columns)})`,
+      )
+      .bind(rowKeyOf("rates", current), JSON.stringify(current), note, reviewer, now, ...values),
+    db.prepare(`DELETE FROM rates WHERE ${matches(columns)}`).bind(...values),
+  ]);
+  return logged!.meta.changes > 0 ? { ok: true, removed: current } : { ok: false, reason: "rate_changed" };
 }
 
 export async function rejectSubmission(

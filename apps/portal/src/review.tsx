@@ -1,21 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
-import type { Submission, SubmissionStatus } from "@itafika/core";
+import type { PriceReport, Submission, SubmissionStatus } from "@itafika/core";
 
-import { LIST_LIMIT, approveSubmission, getReviewData, listSubmissions, rejectSubmission } from "./api.js";
-import { formatDate, safeLink } from "./format.js";
-import { summarize } from "./summary.js";
+import {
+  LIST_LIMIT,
+  approveSubmission,
+  closeReport,
+  getReviewData,
+  listEmptySearches,
+  listReports,
+  listSubmissions,
+  rejectSubmission,
+  removeRate,
+} from "./api.js";
+import { formatDate, priceText, routeText, safeLink, weightText } from "./format.js";
+import { searchRates, summarize } from "./summary.js";
 import type { ReviewSummary } from "./summary.js";
 import { toReferenceData } from "./types.js";
 import type { ReferenceData } from "./types.js";
 import { Banner, Button, Panel, classNames, useAction, useAsync } from "./ui.js";
 
-const TABS: Array<[status: SubmissionStatus, label: string]> = [
+type Tab = SubmissionStatus | "prices" | "reports" | "searches";
+const TABS: Array<[tab: Tab, label: string]> = [
   ["pending", "Waiting"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
+  ["prices", "Listed prices"],
+  ["reports", "Reported prices"],
+  ["searches", "Searches with no price"],
 ];
 const REASONS = ["The price is wrong", "The place is wrong", "We already have it", "I can't tell if it's true"];
+const REMOVAL_REASONS = ["They no longer offer it", "The price is wrong", "The route is wrong", "The weight limit is wrong"];
 const PAGE_SIZE = 20;
 
 /** Itafika's own page for deciding on suggestions. Cloudflare Access signs the reviewer in first (ADR 0029). */
@@ -26,7 +41,9 @@ export function Review() {
 }
 
 function Suggestions({ reference, refreshReference }: { reference: ReferenceData; refreshReference: () => Promise<void> }) {
-  const [status, setStatus] = useState<SubmissionStatus>("pending");
+  const [tab, setTab] = useState<Tab>("pending");
+  const status = tab === "approved" || tab === "rejected" ? tab : "pending";
+  const isList = tab === status;
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [done, setDone] = useState("");
@@ -51,24 +68,24 @@ function Suggestions({ reference, refreshReference }: { reference: ReferenceData
     <>
       <div className="review-bar">
         <div className="tabs" role="group" aria-label="Show suggestions">
-          {TABS.map(([tab, label]) => (
+          {TABS.map(([name, label]) => (
             <button
-              key={tab}
+              key={name}
               type="button"
-              aria-pressed={tab === status}
+              aria-pressed={name === tab}
               onClick={() => {
-                setStatus(tab);
+                setTab(name);
                 setQuery("");
                 setLimit(PAGE_SIZE);
                 setDone("");
               }}
             >
               {label}
-              {tab === "pending" && status === "pending" && all.length > 0 ? ` (${all.length}${all.length >= LIST_LIMIT ? "+" : ""})` : ""}
+              {name === "pending" && status === "pending" && all.length > 0 ? ` (${all.length}${all.length >= LIST_LIMIT ? "+" : ""})` : ""}
             </button>
           ))}
         </div>
-        {all.length > 5 ? (
+        {isList && all.length > 5 ? (
           <input
             className="input"
             type="search"
@@ -83,44 +100,264 @@ function Suggestions({ reference, refreshReference }: { reference: ReferenceData
       <p ref={message} role="status" tabIndex={-1} className={classNames("review-done", !done && "empty")}>
         {done}
       </p>
-      {error ? <Banner tone="danger">{error}</Banner> : null}
-      {loading && !value ? <Banner>Loading…</Banner> : null}
-      {value && items.length === 0 ? (
+      {isList ? suggestions() : null}
+      {tab === "prices" ? <ListedPrices reference={reference} refresh={refreshReference} onDone={setDone} query={query} onQuery={setQuery} /> : null}
+      {tab === "reports" ? (
+        <Reports
+          onDone={setDone}
+          onFind={(report) => {
+            setTab("prices");
+            setDone("");
+            setQuery(`${report.transporter} ${report.from.name} ${report.to.name}`);
+          }}
+        />
+      ) : null}
+      {tab === "searches" ? <EmptySearches /> : null}
+    </>
+  );
+
+  function suggestions() {
+    return (
+      <>
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {loading && !value ? <Banner>Loading…</Banner> : null}
+        {value && items.length === 0 ? (
+          <Panel>
+            <p>{query ? `Nothing matches “${query.trim()}”.` : status === "pending" ? "Nothing is waiting for you." : "Nothing here yet."}</p>
+          </Panel>
+        ) : null}
+        {items.length > 0 ? (
+          <ul className="suggestions">
+            {items.slice(0, limit).map(({ submission, summary }) => (
+              <Suggestion
+                key={submission.id}
+                submission={submission}
+                summary={summary}
+                refreshReference={refreshReference}
+                onDone={async (outcome) => {
+                  setDone(`${outcome}: ${summary.title}`);
+                  await Promise.all([refresh(), outcome === "Approved" ? refreshReference() : null]);
+                }}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {items.length > limit ? (
+          <div className="actions">
+            <Button onClick={() => setLimit(limit + PAGE_SIZE)}>Show more</Button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+}
+
+/** Finds a listed price and removes it, for one that is wrong or no longer offered (ADR 0040). */
+function ListedPrices({
+  reference,
+  refresh,
+  onDone,
+  query,
+  onQuery,
+}: {
+  reference: ReferenceData;
+  refresh: () => Promise<void>;
+  onDone: (message: string) => void;
+  query: string;
+  onQuery: (query: string) => void;
+}) {
+  const found = searchRates(reference, query);
+  return (
+    <>
+      <input
+        className="input"
+        type="search"
+        aria-label="Search listed prices"
+        placeholder="Town, office or transporter"
+        autoComplete="off"
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+      />
+      {query.trim() ? (
+        <p role="status">
+          {found.length === 0 ? "No listed price matches." : found.length > PAGE_SIZE ? `Showing ${PAGE_SIZE} of ${found.length}. Add a word to narrow it down.` : `${found.length} found`}
+        </p>
+      ) : null}
+      <ul className="suggestions">
+        {found.slice(0, PAGE_SIZE).map((item) => (
+          <ListedPrice
+            key={[item.rate.provider_id, item.rate.origin_zone_id, item.rate.destination_zone_id, item.rate.max_weight_kg, item.rate.collection_type].join("|")}
+            {...item}
+            onChanged={refresh}
+            onRemoved={async () => {
+              onDone(`Removed: ${item.title}, ${item.lines[0]}`);
+              await refresh();
+            }}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const REPORT_REASONS: Record<PriceReport["reason"], string> = {
+  wrong_price: "The price is different",
+  not_offered: "They don't carry parcels on this route",
+  wrong_place: "The office is wrong",
+};
+
+/** Prices that visitors say are wrong (ADR 0045). */
+function Reports({ onDone, onFind }: { onDone: (message: string) => void; onFind: (report: PriceReport) => void }) {
+  const { value, error, refresh } = useAsync(listReports, []);
+  const closing = useAction();
+  const problem = error ?? closing.error;
+  return (
+    <>
+      {problem ? <Banner tone="danger">{problem}</Banner> : value ? null : <Banner>Loading…</Banner>}
+      {value?.length === 0 ? (
         <Panel>
-          <p>{query ? `Nothing matches “${query.trim()}”.` : status === "pending" ? "Nothing is waiting for you." : "Nothing here yet."}</p>
+          <p>Nobody has reported a price.</p>
         </Panel>
       ) : null}
-      {items.length > 0 ? (
-        <ul className="suggestions">
-          {items.slice(0, limit).map(({ submission, summary }) => (
-            <Suggestion
-              key={submission.id}
-              submission={submission}
-              summary={summary}
-              onDone={async (outcome) => {
-                setDone(`${outcome}: ${summary.title}`);
-                await Promise.all([refresh(), outcome === "Approved" ? refreshReference() : null]);
-              }}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {items.length > limit ? (
-        <div className="actions">
-          <Button onClick={() => setLimit(limit + PAGE_SIZE)}>Show more</Button>
-        </div>
-      ) : null}
+      <ul className="suggestions">
+        {value?.map((report) => {
+          const title = routeText(report.from, report.to);
+          return (
+            <li className="panel" key={report.id}>
+              <div className="suggestion-head">
+                <h2>{title}</h2>
+                <p>{priceText(report.cost_kes, 0)}</p>
+              </div>
+              <p>
+                {report.transporter}, {report.weight_kg} kg ({weightText(report.max_weight_kg)}){report.collection_type === "door_delivery" ? ", brought to the door" : ""}
+              </p>
+              <p>
+                From {report.from.name} to {report.to.name}
+              </p>
+              <p>
+                <strong>{REPORT_REASONS[report.reason]}</strong>
+              </p>
+              <p className="muted">
+                Reported {report.reports === 1 ? "once" : `${report.reports} times`}, last on {formatDate(report.last_reported)}
+              </p>
+              <div className="actions" role="group" aria-label={title}>
+                <Button onClick={() => onFind(report)}>Find the price</Button>
+                <Button
+                  disabled={closing.busy}
+                  onClick={() =>
+                    void closing.run(async () => {
+                      await closeReport(report.id);
+                      onDone(`Done: ${title}, ${report.transporter}`);
+                      await refresh();
+                    })
+                  }
+                >
+                  Done
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </>
+  );
+}
+
+/** Routes people looked for and we have no price for, so we know what to add next (ADR 0045). */
+function EmptySearches() {
+  const { value, error } = useAsync(listEmptySearches, []);
+  if (!value) return error ? <Banner tone="danger">{error}</Banner> : <Banner>Loading…</Banner>;
+  return (
+    <Panel>
+      {value.length === 0 ? <p>Every search has found a price.</p> : null}
+      <ul className="plain-list">
+        {value.map(({ from_town, to_town, reason, searches, last_searched }) => (
+          <li key={`${from_town}|${to_town}|${reason}`}>
+            <strong>
+              {from_town} to {to_town}
+            </strong>
+            <span>
+              {searches === 1 ? "1 search" : `${searches} searches`}
+              {reason === "too_heavy" ? " for parcels too heavy" : ""}, last on {formatDate(last_searched)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function ListedPrice({
+  rate,
+  title,
+  price,
+  lines,
+  onRemoved,
+  onChanged,
+}: ReturnType<typeof searchRates>[number] & { onRemoved: () => Promise<void>; onChanged: () => Promise<void> }) {
+  const { busy, error, run } = useAction();
+  const [removing, setRemoving] = useState(false);
+  return (
+    <li className="panel">
+      <div className="suggestion-head">
+        <h2>{title}</h2>
+        <p>{price}</p>
+      </div>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      <p className="muted">
+        <Source text={rate.source} />
+        {rate.checked_on ? `, checked ${formatDate(rate.checked_on)}` : ""}
+      </p>
+      {error ? <Banner tone="danger">{error}</Banner> : null}
+      <div className="actions" role="group" aria-label={removing ? `Why remove ${title}?` : title}>
+        {removing ? (
+          <>
+            <p>Why?</p>
+            {REMOVAL_REASONS.map((note) => (
+              <Button
+                key={note}
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    try {
+                      await removeRate({ rate: { ...rate }, note });
+                    } catch (error) {
+                      // Someone may have corrected it, so show the price as it is now.
+                      setRemoving(false);
+                      await onChanged();
+                      throw error;
+                    }
+                    await onRemoved();
+                  })
+                }
+              >
+                {note}
+              </Button>
+            ))}
+            {/* Focus starts here, so pressing Enter twice can't remove a price. */}
+            <button className="link" type="button" autoFocus disabled={busy} onClick={() => setRemoving(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <Button onClick={() => setRemoving(true)}>Remove</Button>
+        )}
+      </div>
+    </li>
   );
 }
 
 function Suggestion({
   submission,
   summary,
+  refreshReference,
   onDone,
 }: {
   submission: Submission;
   summary: ReviewSummary;
+  refreshReference: () => Promise<void>;
   onDone: (outcome: "Approved" | "Rejected") => Promise<void>;
 }) {
   const { busy, error, run } = useAction();
@@ -192,7 +429,12 @@ function Suggestion({
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await approveSubmission(submission.id);
+                      try {
+                        await approveSubmission(submission.id, summary.currentRow);
+                      } catch (error) {
+                        await refreshReference();
+                        throw error;
+                      }
                       await onDone("Approved");
                     })
                   }

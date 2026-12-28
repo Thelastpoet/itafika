@@ -1,9 +1,14 @@
-import type { ListedNames, ReferenceExport } from "@itafika/core";
+import type { TicketProps } from "./ticket.js";
+import type { CollectionType, ListedNames, ReferenceExport } from "@itafika/core";
 
 export interface ProviderRow {
   id: string;
   name: string;
   type: string;
+  not_accepted?: string | null;
+  accepted?: string | null;
+  accepted_with_conditions?: string | null;
+  max_size?: string | null;
 }
 
 export interface ZoneRow {
@@ -27,9 +32,10 @@ export interface RateRow {
   cost_per_kg_kes: number;
   est_time: string;
   max_weight_kg: number | null;
-  collection_type?: string;
+  collection_type: CollectionType;
   drop_off_type?: string;
   source: string;
+  checked_on?: string | null;
 }
 
 /** The full lists. Only the review page gets them (ADR 0030). */
@@ -50,6 +56,12 @@ export function toReferenceData({ tables }: ReferenceExport): ReferenceData {
   };
 }
 
+export interface Sent {
+  ticket: TicketProps;
+  /** What to offer next, so that someone with more to add can carry on. */
+  again: { label: string; path: string };
+}
+
 export interface PortalContext {
   /** The names the forms offer. Null until they have loaded. */
   names: ListedNames | null;
@@ -58,8 +70,8 @@ export interface PortalContext {
   contributorName: string;
   setContributorName: (name: string) => void;
   /** What the contributor just sent, for the thank-you page. */
-  sentItems: string[];
-  setSentItems: (items: string[]) => void;
+  sent: Sent | null;
+  setSent: (sent: Sent) => void;
   navigate: (path: string) => void;
 }
 

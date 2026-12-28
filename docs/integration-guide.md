@@ -76,7 +76,13 @@ curl -X POST https://itafika-tuu.pages.dev/v1/quotes \
       "collection_point": { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" },
       "collection_points": [
         { "zone_id": "ZONE_NAKURU_CBD_01", "name": "Nakuru Post Office", "town": "Nakuru" }
-      ]
+      ],
+      "max_weight_kg": 5,
+      "price_source": {
+        "text": "https://posta.co.ke/... (EMS 0-5 kg with VAT; read 2026-12-22)",
+        "url": "https://posta.co.ke/...",
+        "checked_on": "2026-12-22"
+      }
     }
   ]
 }
@@ -87,6 +93,9 @@ different prices.
 
 You can also send `package_type`, such as `electronics`, `liquids`, `perishables`, `fragile` or
 `documents`. Transporters known to refuse it are left out.
+
+To include door deliveries inside the town, send `"include_door_delivery": true`. Each one is only
+for its `delivery_point`, so offer it only to a customer who is there.
 
 | Field | Meaning |
 |---|---|
@@ -100,8 +109,16 @@ You can also send `package_type`, such as `electronics`, `liquids`, `perishables
 | `collection_type` | `office_pickup` if the customer collects it, or `door_delivery`. |
 | `collection_point` | Where the customer collects it, unless they choose another place. |
 | `collection_points` | Every place in the town where they can collect at this price. |
+| `delivery_point` | The place a `door_delivery` price is for. |
+| `max_weight_kg` | The heaviest parcel at this price. Missing if no limit is known. |
+| `price_source` | How the price is known: `text`, and when known, `url` and `checked_on` (the day we last checked it). |
 | `not_accepted` | What this transporter refuses to carry. If it is missing, we don't know of anything. |
+| `accepted` | What it says it carries. |
+| `accepted_with_conditions` | What it carries only if the sender does something first: `package_type` and `condition`. Show the condition. Anything in none of the lists is unknown, so ask first. |
+| `max_size` | The largest parcel, in the transporter's own words. Often missing. |
 | `reliability_score` | From 0 to 1, and often missing. It is someone's opinion, not a measurement. |
+
+A `drop_off_point` or collection point can also have the office's `phone`, `hours` and `directions`.
 
 An empty `quotes` list means no transporter has a price for that route and weight. Tell the
 customer, and offer another way to deliver.
@@ -131,6 +148,8 @@ curl -X POST https://itafika-tuu.pages.dev/v1/deliveries \
   "created_at": "2026-12-22T07:52:36.261Z"
 }
 ```
+
+The `quote` is the one you were shown, with the collection place the customer chose.
 
 Save both of these with the order:
 

@@ -44,6 +44,7 @@ export async function listNames(db: D1Database): Promise<ListedNames> {
          WHERE lighter.provider_id = rates.provider_id
            AND lighter.origin_zone_id = rates.origin_zone_id
            AND lighter.destination_zone_id = rates.destination_zone_id
+           AND lighter.collection_type = rates.collection_type
            AND lighter.max_weight_kg < coalesce(rates.max_weight_kg, 1e9)
        )
        ORDER BY base_cost_kes, providers.name LIMIT 1`,
@@ -64,9 +65,9 @@ export async function findListedPrices(
 ): Promise<ListedPrice[]> {
   const { results } = await db
     .prepare(
-      `SELECT base_cost_kes, cost_per_kg_kes, max_weight_kg FROM rates
+      `SELECT base_cost_kes, cost_per_kg_kes, max_weight_kg, collection_type FROM rates
        WHERE provider_id = ? AND origin_zone_id = ? AND destination_zone_id = ?
-       ORDER BY max_weight_kg IS NULL, max_weight_kg`,
+       ORDER BY max_weight_kg IS NULL, max_weight_kg, collection_type DESC`,
     )
     .bind(providerId, originZoneId, destinationZoneId)
     .all<ListedPrice>();

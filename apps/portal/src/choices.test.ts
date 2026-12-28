@@ -30,6 +30,12 @@ describe("visibleOptions", () => {
     expect(ids(visibleOptions(many, "", "nobody", 8).shown)).toEqual(["new"]);
   });
 
+  it("ignores apostrophes in names", () => {
+    const towns = ["Murang'a", "Ol’Kalou", "Nakuru"].map((town) => ({ value: town, label: town }));
+    expect(ids(visibleOptions(towns, "", "muranga", 6, 0).shown)).toEqual(["Murang'a"]);
+    expect(ids(visibleOptions(towns, "", "ol'k", 6, 0).shown)).toEqual(["Ol’Kalou"]);
+  });
+
   it("can wait for a search before showing anything", () => {
     expect(ids(visibleOptions(many, "", "", 12, 0).shown)).toEqual(["new"]);
     expect(visibleOptions(many, "", "taxi", 12, 0).shown).toHaveLength(13);

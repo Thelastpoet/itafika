@@ -5,7 +5,7 @@ import { KENYA_COUNTIES, ZONE_TYPE_OPTIONS } from "./constants.js";
 import { countyOf } from "./submissions.js";
 import type { ZoneRow } from "./types.js";
 import { Button, ChoiceField, NEW, TextField } from "./ui.js";
-import type { NewZoneValues } from "./validation.js";
+import type { NewZoneValues, PlaceDetailValues } from "./validation.js";
 
 type Errors = Record<string, string | undefined>;
 
@@ -96,7 +96,7 @@ interface ZoneFieldsProps {
   zones: readonly ZoneRow[];
 }
 
-function PlaceDetails({ values, onChange, errors }: Omit<ZoneFieldsProps, "zones">) {
+function NewPlaceFields({ values, onChange, errors }: Omit<ZoneFieldsProps, "zones">) {
   return (
     <>
       <TextField
@@ -120,33 +120,7 @@ function PlaceDetails({ values, onChange, errors }: Omit<ZoneFieldsProps, "zones
   );
 }
 
-/** The whole "add a place" form: pick a town we know, or type another. */
-export function ZoneFields(props: ZoneFieldsProps) {
-  const { values, onChange, errors, zones } = props;
-  const towns = townsOf(zones);
-  const [typing, setTyping] = useState(false);
-  return (
-    <>
-      <ChoiceField
-        label="Which town is it in?"
-        name="town_choice"
-        searchFor="towns"
-        options={townOptions(towns, true)}
-        value={typing ? NEW : values.town}
-        onChange={(choice) => {
-          setTyping(choice === NEW);
-          const town = choice === NEW ? "" : choice;
-          onChange({ ...values, town, county: countyOf(town, zones) ?? "" });
-        }}
-        error={errors.town}
-      />
-      {typing ? <TownFields {...props} /> : null}
-      <PlaceDetails values={values} onChange={onChange} errors={errors} />
-    </>
-  );
-}
-
-/** One end of a route: a town, then a place in it. Both levels can offer to add what is missing. */
+/** A town, then a place in it. Both levels can offer to add what is missing. */
 export function PlaceField({
   label,
   name,
@@ -156,9 +130,12 @@ export function PlaceField({
   onChange,
   error,
   added,
+  startTown = "",
 }: {
   label: string;
   name: string;
+  /** The town to open at. */
+  startTown?: string;
   zones: readonly ZoneRow[];
   /** The other end of the route. */
   exclude?: string;
@@ -172,7 +149,7 @@ export function PlaceField({
   const places = zones.filter((zone) => zone.id !== exclude);
   const towns = townsOf(places);
   const [picked, setPicked] = useState(() => {
-    if (value !== NEW) return zones.find((zone) => zone.id === value)?.town ?? "";
+    if (value !== NEW) return zones.find((zone) => zone.id === value)?.town ?? startTown;
     return added && towns.includes(added.values.town) ? added.values.town : NEW;
   });
   const town = picked === NEW || towns.includes(picked) ? picked : "";
@@ -221,9 +198,34 @@ export function PlaceField({
       {added && value === NEW ? (
         <div className="place-group stack">
           {known ? null : <TownFields {...added} zones={zones} />}
-          <PlaceDetails {...added} />
+          <NewPlaceFields {...added} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** What helps someone who is going there. */
+export function PlaceDetailFields({
+  values,
+  onChange,
+  errors,
+}: {
+  values: PlaceDetailValues;
+  onChange: (values: PlaceDetailValues) => void;
+  errors: Errors;
+}) {
+  const field = (name: keyof PlaceDetailValues) => ({
+    name,
+    value: values[name],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange({ ...values, [name]: event.target.value }),
+    error: errors[name],
+  });
+  return (
+    <>
+      <TextField label="Phone (optional)" hint="The office's own number, not a personal one." inputMode="tel" {...field("phone")} />
+      <TextField label="Opening hours (optional)" hint="For example: Mon-Fri 8:00-17:00, Sat 9:00-13:00." maxLength={200} {...field("hours")} />
+      <TextField label="How to find it (optional)" hint="For example: ground floor, opposite the bus park." maxLength={200} {...field("directions")} />
+    </>
   );
 }

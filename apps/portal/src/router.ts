@@ -11,8 +11,8 @@ export type RouteName =
 const ROUTE_TITLES: Record<RouteName, string> = {
   "contribute-home": "Tell us what delivery really costs",
   "contribute-rate": "Add a delivery price",
-  "contribute-zone": "Add a place",
-  "contribute-provider": "Add a transporter",
+  "contribute-zone": "Add or correct a place",
+  "contribute-provider": "Add or correct a transporter",
   "contribute-mode": "Add a transport type",
   "contribute-success": "Thank you",
   review: "Suggestions",

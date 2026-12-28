@@ -142,6 +142,139 @@ footer :focus-visible {
   text-decoration: none;
 }
 
+/* Phone menu. Same as the website. */
+.bars {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin-right: -12px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.bars i {
+  grid-area: 1 / 1;
+  width: 24px;
+  border-top: 3px solid;
+  transition: translate 0.3s, rotate 0.3s;
+}
+
+.bars i:first-child {
+  translate: 0 -8px;
+}
+
+.bars i:last-child {
+  translate: 0 8px;
+}
+
+.menu .bars {
+  display: grid;
+}
+
+.menu .bars i:first-child {
+  translate: 0 0;
+  rotate: 45deg;
+}
+
+.menu .bars i:last-child {
+  translate: 0 0;
+  rotate: -45deg;
+}
+
+.menu {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.menu nav {
+  display: grid;
+  padding-top: 12px;
+  padding-bottom: 32px;
+  transition: translate 0.3s, opacity 0.3s;
+}
+
+.menu nav a {
+  padding: 15px 0;
+  border-bottom: 1px solid rgb(22 22 22 / 0.2);
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.menu nav a[aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+}
+
+.menu nav a:last-child {
+  margin-top: 28px;
+  padding: 16px 24px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: #fff;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+html:has(.menu[open]) {
+  overflow: hidden;
+}
+
+@starting-style {
+  .menu[open] nav {
+    translate: 0 -12px;
+    opacity: 0;
+  }
+
+  .menu[open] .bars i:first-child {
+    translate: 0 -8px;
+    rotate: 0deg;
+  }
+
+  .menu[open] .bars i:last-child {
+    translate: 0 8px;
+    rotate: 0deg;
+  }
+}
+
+@media (max-width: 640px) {
+  .has-bars nav {
+    display: none;
+  }
+
+  .has-bars .bars {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bars i,
+  .menu nav {
+    transition: none;
+  }
+}
+
 footer .wrap {
   display: flex;
   flex-wrap: wrap;
@@ -315,6 +448,10 @@ main.public .panel {
   line-height: 1.08;
 }
 
+.ticket .way:first-child {
+  margin-top: 0;
+}
+
 .ticket dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -396,8 +533,22 @@ fieldset {
   border: 2px solid var(--danger);
 }
 
-.input:focus-visible {
+/* One slim line around the whole box. The clear outline shows in high contrast. */
+.input:focus,
+.list:has([type="search"]:focus) {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+  outline: 2px solid transparent;
   outline-offset: 0;
+}
+
+.input[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+  box-shadow: none;
+}
+
+.list [type="search"]:focus {
+  outline: none;
 }
 
 textarea.input {
@@ -497,8 +648,7 @@ textarea.input {
   gap: 14px;
 }
 
-.list label:has(:focus-visible),
-.list [type="search"]:focus-visible {
+.list label:has(:focus-visible) {
   outline-offset: -3px;
 }
 
@@ -624,6 +774,7 @@ textarea.input {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -654,6 +805,24 @@ textarea.input {
 
 main.review .wrap > .review-done.empty {
   margin: 0;
+}
+
+.plain-list {
+  padding: 0;
+  list-style: none;
+}
+
+.plain-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+  padding-block: 12px;
+  font-size: 1rem;
+}
+
+.plain-list li + li {
+  border-top: 1px solid var(--rule);
 }
 
 .suggestions {
@@ -763,6 +932,10 @@ main.review .wrap > .review-done.empty {
     grid-column: 1;
     grid-row: auto;
     max-width: 440px;
+  }
+
+  main.home .wrap > .ticket {
+    margin-top: 12px;
   }
 
   /* On a small screen the ticket shows only once it is complete. */

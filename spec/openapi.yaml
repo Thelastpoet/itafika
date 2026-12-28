@@ -32,6 +32,8 @@ tags:
   - name: Discovery
     description: |
       See who delivers to a town before you know the exact place and weight (ADR 0017).
+  - name: Directory
+    description: Towns, their offices and the transporters that serve them.
   - name: Quotes
     description: Delivery options and prices between two zones.
   - name: Deliveries
@@ -319,6 +321,43 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyLookups'
 
+  /v1/prices:
+    get:
+      tags: [Quotes]
+      summary: Look at prices without making a quote
+      description: |
+        The same options as `POST /v1/quotes`, for pages that only show prices. Nothing is
+        saved, so these can't be booked or reported (ADR 0046).
+      operationId: listPrices
+      parameters:
+        - { name: origin_zone_id, in: query, required: true, schema: { type: string } }
+        - { name: destination_town, in: query, required: true, schema: { type: string } }
+        - { name: package_weight_kg, in: query, required: true, schema: { type: number, exclusiveMinimum: 0 } }
+        - name: include_door_delivery
+          in: query
+          description: Also return door deliveries inside the town (ADR 0041).
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Every option into the town, cheapest first. Empty if nobody serves it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  origin_zone_id: { type: string }
+                  destination_town: { type: string }
+                  prices:
+                    type: array
+                    items: { $ref: '#/components/schemas/Price' }
+                required: [origin_zone_id, destination_town, prices]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyLookups'
+
   /v1/deliveries:
     post:
       tags: [Deliveries]
@@ -473,7 +512,9 @@ paths:
         - { name: destination_zone_id, in: query, required: true, schema: { type: string } }
       responses:
         '200':
-          description: One price for each weight band, lightest first. Empty when none is listed (ADR 0034).
+          description: |
+            One price for each weight band and way to collect, lightest first. Empty when none is
+            listed (ADR 0034, ADR 0041).
           content:
             application/json:
               schema:
@@ -485,6 +526,80 @@ paths:
                 required: [prices]
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyLookups'
+
+  /v1/directory:
+    get:
+      tags: [Directory]
+      summary: List every town and transporter
+      operationId: getDirectory
+      responses:
+        '200':
+          description: Names and counts, with no prices (ADR 0044).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Directory' }
+
+  /v1/directory/towns/{town}:
+    get:
+      tags: [Directory]
+      summary: Show the offices and transporters in a town
+      operationId: getTown
+      parameters:
+        - name: town
+          in: path
+          required: true
+          description: Capitals, spaces, hyphens and apostrophes don't matter.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The town, with no prices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TownDetails' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/directory/transporters/{id}:
+    get:
+      tags: [Directory]
+      summary: Show what a transporter carries and where its offices are
+      operationId: getTransporter
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The transporter, with no prices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransporterDetails' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/quotes/{quote_id}/reports:
+    post:
+      tags: [Contributions]
+      summary: Say that a quoted price is wrong
+      operationId: reportPrice
+      parameters:
+        - { name: quote_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { $ref: '#/components/schemas/PriceReportReason' }
+              required: [reason]
+      responses:
+        '204':
+          description: Recorded for a reviewer. Nothing about the sender is kept (ADR 0045).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyLookups'
 
@@ -685,6 +800,104 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
           description: Submission already reviewed.
+
+  /review/rates/remove:
+    post:
+      tags: [Moderation]
+      summary: Remove one listed price
+      description: |
+        Removes the price for one weight limit of a route, and keeps the old row in the change
+        log (ADR 0040). It must still be the price the reviewer saw. Quotes already given stay
+        valid until they expire.
+      operationId: removeRate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RateRemovalRequest' }
+      responses:
+        '200':
+          description: The price that was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: object
+                    additionalProperties: true
+                required: [removed]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The reviewer is not signed in through Cloudflare Access.
+        '403':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The request did not come from the review page.
+        '404':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: This price is not listed.
+        '409':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+          description: The price changed after the reviewer opened it (`rate_changed`). Nothing is removed.
+
+  /review/reports:
+    get:
+      tags: [Moderation]
+      summary: List the prices people say are wrong
+      operationId: listPriceReports
+      responses:
+        '200':
+          description: Open reports, most reported first (ADR 0045).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items: { $ref: '#/components/schemas/PriceReport' }
+                required: [reports]
+
+  /review/reports/{id}/close:
+    post:
+      tags: [Moderation]
+      summary: Close a report once it is dealt with
+      operationId: closePriceReport
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '204':
+          description: Closed.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /review/empty-searches:
+    get:
+      tags: [Moderation]
+      summary: List the searches that found no price
+      operationId: listEmptySearches
+      responses:
+        '200':
+          description: The most searched first (ADR 0045).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  searches:
+                    type: array
+                    items: { $ref: '#/components/schemas/EmptySearch' }
+                required: [searches]
 
   /review/change-log:
     get:
@@ -1046,7 +1259,27 @@ components:
             The county the zone belongs to, the top level of the checkout funnel
             (ADR 0017).
         coordinates: { $ref: '#/components/schemas/Coordinates' }
+        directions: { $ref: '#/components/schemas/Directions' }
+        phone: { $ref: '#/components/schemas/Phone' }
+        hours: { $ref: '#/components/schemas/Hours' }
+        checked_on:
+          type: object
+          description: The day each detail was last checked. A detail with no known day is absent (ADR 0042).
+          properties:
+            directions: { type: string, format: date }
+            phone: { type: string, format: date }
+            hours: { type: string, format: date }
       required: [id, name, type, town]
+
+    Directions:
+      type: string
+      description: How to find the place, e.g. "Ground floor, opposite the bus park". Absent when unknown (ADR 0042).
+    Phone:
+      type: string
+      description: The office's own number, as ten digits starting with 0. Absent when unknown (ADR 0042).
+    Hours:
+      type: string
+      description: When it is open, e.g. "Mon-Fri 8:00-17:00, Sat 9:00-12:00". Absent when unknown (ADR 0042).
 
     FreshnessEntry:
       type: object
@@ -1088,15 +1321,27 @@ components:
           description: |
             What is in the parcel, e.g. `electronics`, `liquids`, `perishables`, `fragile` or
             `documents`. Providers known to refuse it are left out (ADR 0037).
+        include_door_delivery:
+          type: boolean
+          description: |
+            With `destination_town`, also return door deliveries inside the town. Each one is for
+            its `delivery_point` only, so offer it only to a customer there (ADR 0041).
       required: [origin_zone_id, package_weight_kg]
 
     Quote:
+      allOf:
+        - $ref: '#/components/schemas/Price'
+        - type: object
+          properties:
+            quote_id:
+              type: string
+              description: Opaque ID used to book this quote via POST /v1/deliveries.
+              pattern: '^qt_[a-f0-9]{24}$'
+          required: [quote_id]
+
+    Price:
       type: object
       properties:
-        quote_id:
-          type: string
-          description: Opaque ID used to book this quote via POST /v1/deliveries.
-          pattern: '^qt_[a-f0-9]{24}$'
         provider_type: { $ref: '#/components/schemas/ProviderType' }
         provider_name:
           type: string
@@ -1129,21 +1374,74 @@ components:
           description: |
             Every place in the town where the customer can collect at this price, for
             `office_pickup`. Send the `zone_id` they choose as `collection_zone_id` when you
-            book. Without one, it is `collection_point` (ADR 0035).
+            book. Without one, it is `collection_point` (ADR 0035). Absent once it is booked.
           items: { $ref: '#/components/schemas/CollectionPoint' }
-        not_accepted:
-          type: array
-          description: |
-            Package types this provider refuses. Absent when none are known, which doesn't
-            mean it takes everything (ADR 0037).
-          items: { type: string }
+        delivery_point:
+          allOf: [{ $ref: '#/components/schemas/CollectionPoint' }]
+          description: The place this price delivers to, for `door_delivery` (ADR 0041).
+        not_accepted: { $ref: '#/components/schemas/NotAccepted' }
+        accepted: { $ref: '#/components/schemas/Accepted' }
+        accepted_with_conditions: { $ref: '#/components/schemas/AcceptedWithConditions' }
+        max_size: { $ref: '#/components/schemas/MaxSize' }
+        max_weight_kg:
+          type: number
+          description: The heaviest parcel at this price. Absent when no limit is known (ADR 0039).
+        price_source: { $ref: '#/components/schemas/PriceSource' }
         drop_off_type: { $ref: '#/components/schemas/DropOffType' }
         drop_off_point:
           allOf: [{ $ref: '#/components/schemas/CollectionPoint' }]
           description: |
             Where the shop takes the parcel. It is in the shop's town, but may not be the
             place sent as `origin_zone_id` (ADR 0032). Absent for `shop_pickup`.
-      required: [quote_id, provider_type, provider_name, estimated_cost_kes, estimated_time]
+      required: [provider_type, provider_name, estimated_cost_kes, estimated_time]
+
+    NotAccepted:
+      type: array
+      description: |
+        Package types this provider refuses. Absent when none are known, which doesn't
+        mean it takes everything (ADR 0037).
+      items: { type: string }
+    Accepted:
+      type: array
+      description: |
+        Package types this provider takes without conditions. A type in none of the lists is
+        unknown, so ask first (ADR 0043).
+      items: { type: string }
+    AcceptedWithConditions:
+      type: array
+      description: |
+        Package types this provider takes only if the sender does something first (ADR 0043).
+        They are not left out of quotes, so show the condition.
+      items:
+        type: object
+        properties:
+          package_type: { type: string }
+          condition:
+            type: string
+            description: What the sender must do, e.g. "Get written approval first".
+        required: [package_type, condition]
+    MaxSize:
+      type: string
+      description: The largest parcel, in the provider's own words. Absent when unknown (ADR 0043).
+
+    PriceSource:
+      type: object
+      description: |
+        How the price is known. Absent when the provider's own system gave the price
+        (ADR 0039).
+      properties:
+        text:
+          type: string
+          description: The source as it was recorded, e.g. "I called them, December 2026".
+        url:
+          type: string
+          format: uri
+          description: The web page the price came from, if there is one.
+        checked_on:
+          type: string
+          format: date
+          description: The day Itafika last checked the price against its source. Absent when unknown.
+      required: [text]
 
     CollectionPoint:
       type: object
@@ -1154,6 +1452,9 @@ components:
         zone_id: { type: string }
         name: { type: string }
         town: { type: string }
+        directions: { $ref: '#/components/schemas/Directions' }
+        phone: { $ref: '#/components/schemas/Phone' }
+        hours: { $ref: '#/components/schemas/Hours' }
       required: [zone_id, name]
 
     DeliveryOption:
@@ -1268,6 +1569,10 @@ components:
     ModeratorReviewRequest:
       type: object
       properties:
+        current_row:
+          description: For updates, send the complete row the reviewer saw from /review/data or the submission details. Missing or stale snapshots return 409. Omit for creates.
+          type: object
+          additionalProperties: true
         note:
           type: string
           minLength: 1
@@ -1283,20 +1588,39 @@ components:
           maxLength: 500
       required: [note]
 
+    RateRemovalRequest:
+      type: object
+      properties:
+        rate:
+          type: object
+          additionalProperties: true
+          description: |
+            The whole row, exactly as `/review/data` gave it. If any part of it has changed
+            since, nothing is removed.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Why the price is removed.
+      required: [rate, note]
+
     ChangeLogEntry:
       type: object
       properties:
         id:
           type: integer
         target: { $ref: '#/components/schemas/SubmissionTarget' }
-        operation: { $ref: '#/components/schemas/SubmissionOperation' }
+        operation:
+          type: string
+          enum: [create, update, delete]
         row_key:
           type: string
         before:
           type: [object, 'null']
           additionalProperties: true
         after:
-          type: object
+          type: [object, 'null']
+          description: Null when the row was removed (ADR 0040).
           additionalProperties: true
         source:
           type: string
@@ -1434,7 +1758,157 @@ components:
         max_weight_kg:
           type: [number, 'null']
           description: The heaviest parcel at this price. Null means no limit.
-      required: [base_cost_kes, cost_per_kg_kes, max_weight_kg]
+        collection_type: { $ref: '#/components/schemas/CollectionType' }
+      required: [base_cost_kes, cost_per_kg_kes, max_weight_kg, collection_type]
+
+    Directory:
+      type: object
+      properties:
+        towns:
+          type: array
+          items:
+            type: object
+            properties:
+              town: { type: string }
+              county: { type: string }
+              transporters:
+                type: integer
+                description: How many have a price from or to the town.
+              offices:
+                type: integer
+                description: Places where someone can send or collect a parcel. Zero if it is only delivered to the door.
+            required: [town, transporters, offices]
+        transporters:
+          type: array
+          description: Those with the most towns first.
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              type: { $ref: '#/components/schemas/ProviderType' }
+              towns:
+                type: integer
+                description: How many towns it has a price from or to.
+            required: [id, name, type, towns]
+      required: [towns, transporters]
+
+    TownDetails:
+      type: object
+      properties:
+        town: { type: string }
+        county: { type: string }
+        places:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Zone'
+              - type: object
+                properties:
+                  transporters:
+                    type: array
+                    description: Those with a price from or to this place.
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        services: { $ref: '#/components/schemas/PlaceServices' }
+                      required: [name, services]
+                required: [transporters]
+        transporters:
+          type: array
+          items: { $ref: '#/components/schemas/NamedTransporter' }
+        sends_to:
+          type: array
+          description: Towns with a price from here. The other direction can differ.
+          items: { type: string }
+        receives_from:
+          type: array
+          items: { type: string }
+      required: [town, places, transporters, sends_to, receives_from]
+
+    TransporterDetails:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/ProviderType' }
+        not_accepted: { $ref: '#/components/schemas/NotAccepted' }
+        accepted: { $ref: '#/components/schemas/Accepted' }
+        accepted_with_conditions: { $ref: '#/components/schemas/AcceptedWithConditions' }
+        max_size: { $ref: '#/components/schemas/MaxSize' }
+        max_weight_kg:
+          type: number
+          description: The heaviest parcel on any of its routes. Absent when a route has no known limit.
+        places:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Zone'
+              - type: object
+                properties:
+                  services: { $ref: '#/components/schemas/PlaceServices' }
+                required: [services]
+      required: [id, name, type, places]
+
+    PlaceServices:
+      type: array
+      description: |
+        What a transporter does at a place, from the prices we list (ADR 0044). Only `drop_off`
+        and `collection` mean there is an office or stage to go to.
+
+        - `drop_off`: the sender takes the parcel there.
+        - `collection`: the receiver collects it there.
+        - `sender_pickup`: the transporter fetches parcels from senders there.
+        - `door_delivery`: the transporter brings parcels to doors there.
+      items:
+        type: string
+        enum: [drop_off, collection, sender_pickup, door_delivery]
+
+    NamedTransporter:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+      required: [id, name]
+
+    PriceReportReason:
+      type: string
+      enum: [wrong_price, not_offered, wrong_place]
+
+    PriceReport:
+      type: object
+      properties:
+        id: { type: integer }
+        transporter: { type: string }
+        from: { $ref: '#/components/schemas/NamedPlace' }
+        to: { $ref: '#/components/schemas/NamedPlace' }
+        collection_type: { $ref: '#/components/schemas/CollectionType' }
+        reason: { $ref: '#/components/schemas/PriceReportReason' }
+        weight_kg:
+          type: number
+          description: The weight in the first report of this price.
+        max_weight_kg:
+          type: [number, 'null']
+          description: The weight limit of the price. Null means no limit.
+        cost_kes:
+          type: integer
+          description: The price that was shown. Another price or weight limit is another report.
+        reports: { type: integer }
+        last_reported: { type: string, format: date-time }
+      required: [id, transporter, from, to, collection_type, reason, weight_kg, max_weight_kg, cost_kes, reports, last_reported]
+
+    EmptySearch:
+      type: object
+      properties:
+        from_town: { type: string }
+        to_town: { type: string }
+        reason:
+          type: string
+          enum: [no_route, too_heavy]
+        searches: { type: integer }
+        last_searched: { type: string, format: date }
+      required: [from_town, to_town, reason, searches, last_searched]
 
     ListedNames:
       type: object
@@ -1651,6 +2125,11 @@ components:
   responses:
     TooManyLookups:
       description: Too many price lookups from one address (`rate_limited`). Try again in a minute.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Nothing has this ID or name.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

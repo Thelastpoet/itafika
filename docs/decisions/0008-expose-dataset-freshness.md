@@ -1,6 +1,6 @@
 # ADR 0008: Show when each town was last updated
 
-**Status:** Accepted
+**Status:** Accepted, partially superseded by [ADR 0039](0039-every-quote-says-where-its-price-is-from.md) (the date on quotes)
 **Date:** 2026-06-08
 
 ## Context

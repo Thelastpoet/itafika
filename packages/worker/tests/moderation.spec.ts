@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   approveSubmission,
+  getSubmissionDetails,
   createSubmission,
   getSubmission,
   listSubmissions,
@@ -95,7 +96,7 @@ describe("approveSubmission", () => {
     expect(log).not.toBeNull();
     expect(log!.before).toBeNull();
     expect(log!.changed_by).toBe("moderator-1");
-    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH|20");
+    expect(log!.row_key).toBe("mololine|ZONE_NBI_CBD_01|ZONE_MOD_FRESH|20|office_pickup");
     expect(JSON.parse(log!.after).base_cost_kes).toBe(550);
   });
 
@@ -114,7 +115,7 @@ describe("approveSubmission", () => {
       NOW,
     );
 
-    const result = await approveSubmission(env.itafika, updateSub!.id, "moderator-2", null, NOW);
+    const result = await approveSubmission(env.itafika, updateSub!.id, "moderator-2", null, NOW, (await getSubmissionDetails(env.itafika, updateSub!.id))?.current_row);
     expect(result.ok).toBe(true);
     expect((await rateRow())?.base_cost_kes).toBe(650);
 
@@ -134,7 +135,8 @@ describe("approveSubmission", () => {
         { ...ratesSubmission({ destination_zone_id: "ZONE_MOD_BANDS", max_weight_kg, base_cost_kes }), operation },
         NOW,
       );
-      const result = await approveSubmission(env.itafika, created!.id, "moderator-1", null, NOW);
+      const snapshot = (await getSubmissionDetails(env.itafika, created!.id))?.current_row;
+      const result = await approveSubmission(env.itafika, created!.id, "moderator-1", null, NOW, snapshot);
       return result.ok ? "ok" : result.reason;
     };
     expect(await send("create", 7, 350)).toBe("ok");

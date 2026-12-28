@@ -65,10 +65,16 @@ function toOption({ info }: LogisticsProviderInterface, quote: ProviderQuote): A
   const reliability = quote.reliability_score ?? info.reliability_score;
   if (reliability !== undefined) option.reliability_score = reliability;
   if (info.not_accepted?.length) option.not_accepted = [...info.not_accepted];
+  if (info.accepted?.length) option.accepted = [...info.accepted];
+  if (info.accepted_with_conditions?.length) option.accepted_with_conditions = [...info.accepted_with_conditions];
+  if (info.max_size !== undefined) option.max_size = info.max_size;
   if (quote.drop_off_type !== undefined) option.drop_off_type = quote.drop_off_type;
   if (quote.drop_off_point !== undefined) option.drop_off_point = quote.drop_off_point;
   if (quote.collection_point !== undefined) option.collection_point = quote.collection_point;
   if (quote.collection_points !== undefined) option.collection_points = quote.collection_points;
+  if (quote.delivery_point !== undefined) option.delivery_point = quote.delivery_point;
+  if (quote.max_weight_kg !== undefined) option.max_weight_kg = quote.max_weight_kg;
+  if (quote.price_source !== undefined) option.price_source = quote.price_source;
   return option;
 }
 
@@ -86,8 +92,12 @@ export async function aggregateQuotes(
     async (provider) => {
       const quotes = [(await provider.quote(request)) ?? []].flat();
       return quotes
-        // A town alone doesn't say whose door, or where to collect, so the quote must (ADR 0035).
-        .filter((quote) => request.destination_zone_id !== undefined || (quote.collection_type === "office_pickup" && quote.collection_point))
+        // A town alone doesn't say whose door, or where to collect, so the quote must (ADR 0035, ADR 0041).
+        .filter(
+          (quote) =>
+            request.destination_zone_id !== undefined ||
+            (quote.collection_type === "office_pickup" ? quote.collection_point : request.include_door_delivery && quote.delivery_point),
+        )
         .map((quote) => toOption(provider, quote));
     },
     timeoutMs,

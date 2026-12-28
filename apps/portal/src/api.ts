@@ -1,4 +1,16 @@
-import type { ListedNames, ListedPrice, ReferenceExport, Submission, SubmissionCreateRequest, SubmissionStatus } from "@itafika/core";
+import type {
+  EmptySearch,
+  ListedNames,
+  ListedPrice,
+  PriceReport,
+  RateRemovalRequest,
+  ReferenceExport,
+  Submission,
+  SubmissionCreateRequest,
+  SubmissionStatus,
+  TransporterDetails,
+  Zone,
+} from "@itafika/core";
 
 /** The most rows the API returns in one list. */
 export const LIST_LIMIT = 500;
@@ -34,7 +46,7 @@ async function readJson<T>(response: Response): Promise<T> {
     const body = await response.text().catch(() => "");
     throw new Error(friendlyError(response.status, body));
   }
-  return (await response.json()) as T;
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -59,6 +71,16 @@ export async function getListedPrices(providerId: string, originZoneId: string, 
   return (await fetchJson<{ prices: ListedPrice[] }>(`/v1/listed-price?${query}`)).prices;
 }
 
+/** What we list about a place now, so that a correction starts from it. */
+export async function getPlace(id: string, town: string): Promise<Zone | undefined> {
+  const { zones } = await fetchJson<{ zones: Zone[] }>(`/v1/zones?${new URLSearchParams({ town, limit: String(LIST_LIMIT) })}`);
+  return zones.find((zone) => zone.id === id);
+}
+
+export function getTransporter(id: string): Promise<TransporterDetails> {
+  return fetchJson<TransporterDetails>(`/v1/directory/transporters/${encodeURIComponent(id)}`);
+}
+
 export function createSubmission(input: SubmissionCreateRequest): Promise<Submission> {
   return fetchJson<Submission>("/v1/submissions", {
     method: "POST",
@@ -69,8 +91,8 @@ export function createSubmission(input: SubmissionCreateRequest): Promise<Submis
 
 // Reviewing: Cloudflare Access signs the reviewer in before these reach the API (ADR 0029).
 
-const review = (path: string, body?: object) =>
-  fetchJson<Submission>(`/review/submissions/${path}`, {
+const review = <T = Submission>(path: string, body?: object) =>
+  fetchJson<T>(`/review/${path}`, {
     method: "POST",
     redirect: "manual",
     headers: { "content-type": "application/json" },
@@ -85,10 +107,26 @@ export function listSubmissions(status: SubmissionStatus): Promise<{ submissions
   return fetchJson<{ submissions: Submission[] }>(`/review/submissions?status=${status}&limit=${LIST_LIMIT}`, { redirect: "manual" });
 }
 
-export function approveSubmission(id: string): Promise<Submission> {
-  return review(`${encodeURIComponent(id)}/approve`);
+export function approveSubmission(id: string, currentRow?: object): Promise<Submission> {
+  return review(`submissions/${encodeURIComponent(id)}/approve`, { current_row: currentRow });
 }
 
 export function rejectSubmission(id: string, note: string): Promise<Submission> {
-  return review(`${encodeURIComponent(id)}/reject`, { note });
+  return review(`submissions/${encodeURIComponent(id)}/reject`, { note });
+}
+
+export async function listReports(): Promise<PriceReport[]> {
+  return (await fetchJson<{ reports: PriceReport[] }>(`/review/reports?limit=${LIST_LIMIT}`, { redirect: "manual" })).reports;
+}
+
+export async function closeReport(id: number): Promise<void> {
+  await review<unknown>(`reports/${id}/close`);
+}
+
+export async function listEmptySearches(): Promise<EmptySearch[]> {
+  return (await fetchJson<{ searches: EmptySearch[] }>("/review/empty-searches", { redirect: "manual" })).searches;
+}
+
+export async function removeRate(input: RateRemovalRequest): Promise<void> {
+  await review<unknown>("rates/remove", input);
 }

@@ -6,8 +6,8 @@ account.
 Open <https://itafika-tuu.pages.dev/contribute/>. You can:
 
 - add a price, or correct one that has changed. A route can have a price for each weight
-- add a town, stage or office
-- add a transporter
+- add a town, stage or office, or correct its phone number, hours or directions
+- add a transporter, or say what it does and doesn't carry
 - add a type of transport
 
 A reviewer checks each suggestion before it goes live.
@@ -16,6 +16,8 @@ A reviewer checks each suggestion before it goes live.
 
 Every price needs a source. For example, you paid it yourself, you asked at the office, or it is
 on their website. If it is an estimate, say so.
+
+If you only want to say that a price is wrong, use "Something wrong?" under it on the website.
 
 Correcting an old price helps as much as adding a new one.
 

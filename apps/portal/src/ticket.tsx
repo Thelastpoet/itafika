@@ -1,8 +1,10 @@
 import type * as React from "react";
 
 export interface TicketProps {
-  transporter: string;
-  /** For example "Nairobi to Kisumu". */
+  /** What it is, for a screen reader. */
+  label?: string;
+  transporter?: string;
+  /** For example "Nairobi to Kisumu", or the name of a place. */
   route: string;
   /** The exact places, when they say more than the route. */
   places?: string;
@@ -10,12 +12,12 @@ export interface TicketProps {
   hidden?: boolean;
 }
 
-/** The parcel ticket from the public website, holding one price. */
-export function Ticket({ transporter, route, places, rows, hidden }: TicketProps): React.ReactNode {
+/** The parcel ticket from the public website, holding one price or what someone sent. */
+export function Ticket({ label = "Price ticket", transporter, route, places, rows, hidden }: TicketProps): React.ReactNode {
   return (
-    <aside className="ticket" aria-label="Price ticket" aria-hidden={hidden || undefined}>
+    <aside className="ticket" aria-label={label} aria-hidden={hidden || undefined}>
       <div className="top">
-        <p className="ticket-transporter">{transporter}</p>
+        {transporter ? <p className="ticket-transporter">{transporter}</p> : null}
         <p className="way">{route}</p>
         {places ? <p>{places}</p> : null}
       </div>

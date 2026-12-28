@@ -1,21 +1,45 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type * as React from "react";
-import type { ListedNames, ListedPrice, SubmissionCreateRequest } from "@itafika/core";
+import type { ListedNames, ListedPrice, SubmissionCreateRequest, TransporterDetails } from "@itafika/core";
 
-import { createSubmission, getListedPrices } from "./api.js";
+import { createSubmission, getListedPrices, getPlace, getTransporter } from "./api.js";
 import type { Option } from "./choices.js";
 import { priceText, providerName, routeText, zoneName } from "./format.js";
-import { EMPTY_ZONE, PlaceField, ZoneFields } from "./places.js";
+import { EMPTY_ZONE, PlaceDetailFields, PlaceField } from "./places.js";
 import { GENERAL_SOURCES, PRICE_SOURCES, joinSource, monthOptions, sourceFollowUp, splitSource } from "./source.js";
-import { findMode, findProvider, findZone, modeDraft, providerDraft, rateDraft, replacedPrice, zoneDraft } from "./submissions.js";
-import type { ModeRow, PortalContext, RouteProps, ZoneRow } from "./types.js";
+import {
+  carriesOf,
+  changedDetails,
+  changedLimits,
+  findMode,
+  findProvider,
+  findZone,
+  modeDraft,
+  providerDraft,
+  providerUpdateDraft,
+  rateDraft,
+  replacedPrice,
+  zoneDraft,
+  zoneUpdateDraft,
+} from "./submissions.js";
+import type { Carries } from "./submissions.js";
+import { sentRows } from "./summary.js";
 import { Ticket } from "./ticket.js";
-import { Banner, Button, ChoiceField, ChoiceOrTextField, Form, Link, NEW, Panel, TextAreaField, TextField, useAction } from "./ui.js";
-import { NO_LIMIT, buildZoneId, newZoneNumber, slugId, validateNewProvider, validateNewZone, validateRateForm } from "./validation.js";
-import type { NewZoneValues, RateFormValues } from "./validation.js";
+import type { TicketProps } from "./ticket.js";
+import type { ModeRow, PortalContext, RouteProps, Sent, ZoneRow } from "./types.js";
+import { Banner, Button, ChoiceField, ChoiceOrTextField, Form, Link, NEW, Panel, TextAreaField, TextField, useAction, useAsync } from "./ui.js";
+import { NO_LIMIT, buildZoneId, newZoneNumber, slugId, validateNewProvider, validateNewZone, validatePlaceDetails, validateRateForm } from "./validation.js";
+import type { NewZoneValues, PlaceDetailValues, RateFormValues } from "./validation.js";
 
 type Errors = Record<string, string | undefined>;
 type SendItem = { label: string; request: Omit<SubmissionCreateRequest, "submitted_by"> };
+
+const AGAIN = {
+  price: { label: "Add another price", path: "/contribute/rate" },
+  place: { label: "Add another place", path: "/contribute/zone" },
+  transporter: { label: "Add another transporter", path: "/contribute/provider" },
+  mode: { label: "Add another transport type", path: "/contribute/mode" },
+};
 
 const NAME_ERROR = "Enter your name.";
 const SOURCE_ERROR = "Tell us how you know this.";
@@ -28,7 +52,7 @@ function useSend(context: PortalContext) {
   const sent = useRef(new Set<string>());
   const { busy, error, run } = useAction();
 
-  const send = (items: SendItem[]) =>
+  const send = (items: SendItem[], done: Sent) =>
     run(async () => {
       for (const { label, request } of items) {
         const input = { ...request, submitted_by: context.contributorName.trim() };
@@ -41,7 +65,7 @@ function useSend(context: PortalContext) {
         }
         sent.current.add(key);
       }
-      context.setSentItems(items.map((item) => item.label));
+      context.setSent(done);
       context.navigate("/contribute/success");
     });
 
@@ -172,8 +196,8 @@ function providerErrors(name: string, type: string, modeLabel: string, names: Li
   return errors;
 }
 
-function providerItems(name: string, type: string, modeLabel: string, source: string): SendItem[] {
-  const provider = { label: `Transporter: ${name.trim()}`, request: providerDraft(name, type === NEW ? slugId(modeLabel) : type, source) };
+function providerItems(name: string, type: string, modeLabel: string, source: string, limits?: Record<string, string | null>): SendItem[] {
+  const provider = { label: `Transporter: ${name.trim()}`, request: providerDraft(name, type === NEW ? slugId(modeLabel) : type, source, limits) };
   if (type !== NEW) return [provider];
   return [{ label: `Transport type: ${modeLabel.trim()}`, request: modeDraft(modeLabel, "", source) }, provider];
 }
@@ -219,6 +243,13 @@ function weightOptions(listed: readonly ListedPrice[]): Option[] {
   return [...limits, { value: NO_LIMIT, label: limits.length > 0 ? "Heavier than these" : "No limit" }];
 }
 
+const pricesFor = (listed: readonly ListedPrice[], collectionType: string) => listed.filter((price) => price.collection_type === collectionType);
+
+/** Starts with the lightest weight we list, so most people only correct the price. */
+function firstWeight(listed: readonly ListedPrice[]): string {
+  return listed[0] ? String(listed[0].max_weight_kg ?? NO_LIMIT) : "";
+}
+
 function PriceFields({
   values,
   onChange,
@@ -232,18 +263,31 @@ function PriceFields({
 }) {
   const set = (change: Partial<PriceValues>) => onChange({ ...values, ...change });
   const perKg = values.cost_per_kg_kes !== "0";
+  // Office and door prices are listed apart (ADR 0041), so this comes before the weight.
+  const alike = pricesFor(listed, values.collection_type);
   return (
     <>
+      <ChoiceField
+        label="How does the customer get the parcel?"
+        name="collection_type"
+        options={COLLECTION_OPTIONS}
+        value={values.collection_type}
+        onChange={(collection_type) =>
+          set({ collection_type, ...(listed.length > 0 && { max_weight_kg: firstWeight(pricesFor(listed, collection_type)) }) })
+        }
+        error={errors.collection_type}
+      />
       <ChoiceOrTextField
+        key={values.collection_type}
         label="What is the heaviest parcel at this price?"
         name="max_weight_kg"
-        options={weightOptions(listed)}
+        options={weightOptions(alike)}
         other={{ label: "Heaviest parcel (kg)", inputMode: "decimal" }}
         value={values.max_weight_kg}
         onChange={(max_weight_kg) => set({ max_weight_kg })}
         error={errors.max_weight_kg}
       />
-      <CurrentPrice listed={listed} maxWeightKg={values.max_weight_kg} />
+      <CurrentPrice listed={alike} values={values} />
       <TextField
         label="Price (KES)"
         name="base_cost_kes"
@@ -291,22 +335,14 @@ function PriceFields({
         onChange={(drop_off_type) => set({ drop_off_type })}
         error={errors.drop_off_type}
       />
-      <ChoiceField
-        label="How does the customer get the parcel?"
-        name="collection_type"
-        options={COLLECTION_OPTIONS}
-        value={values.collection_type}
-        onChange={(collection_type) => set({ collection_type })}
-        error={errors.collection_type}
-      />
       <SourceField choices={PRICE_SOURCES} value={values.source} onChange={(source) => set({ source })} error={errors.source} />
     </>
   );
 }
 
-function CurrentPrice({ listed, maxWeightKg }: { listed: readonly ListedPrice[]; maxWeightKg: string }) {
-  if (listed.length === 0 || !maxWeightKg) return null;
-  const price = replacedPrice(maxWeightKg, listed);
+function CurrentPrice({ listed, values }: { listed: readonly ListedPrice[]; values: PriceValues }) {
+  if (listed.length === 0 || !values.max_weight_kg) return null;
+  const price = replacedPrice(values, listed);
   return (
     <Banner>
       {price
@@ -337,10 +373,7 @@ export function ContributeHome({ context }: RouteProps) {
   return (
     <>
       <div className="intro stack">
-        <p>
-          Most transporters we list have no price yet. If you send parcels, or work at a stage or courier office, tell us
-          what it costs. A reviewer checks it, then every shop using Itafika can see it.
-        </p>
+        <p>Sent a parcel? Tell us what you paid.</p>
         <div className="actions">
           <Link className="button button-primary" to="/contribute/rate" navigate={navigate}>
             Add a price
@@ -407,6 +440,20 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
   const end = place(destination, newDestination);
   const added = [provider === NEW && transporter, origin === NEW && from, destination === NEW && to].filter(Boolean);
 
+  const ticket: TicketProps = {
+    transporter: transporter || "Who carries it?",
+    route: routeText(start, end),
+    places: start.name && end.name && start.town !== end.town ? `${start.name} to ${end.name}` : undefined,
+    rows: [
+      ["Price", price.base_cost_kes ? priceText(Number(price.base_cost_kes) || 0, Number(price.cost_per_kg_kes) || 0) : "…"],
+      ["Time", price.est_time || "…"],
+      ["Weight", Number(price.max_weight_kg) ? `Up to ${price.max_weight_kg} kg` : "Any"],
+      ["Sender", price.drop_off_type === "shop_pickup" ? "They come for it" : "Takes it to them"],
+      ["Customer", price.collection_type === "door_delivery" ? "Delivered to their door" : "Collects it"],
+      ["How you know", price.source || "…", true],
+    ],
+  };
+
   const prefixed = (prefix: string, found: Errors): Errors =>
     Object.fromEntries(Object.entries(found).map(([key, value]) => [`${prefix}.${key}`, value]));
   const unprefixed = (prefix: string): Errors =>
@@ -432,7 +479,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
       case 2: {
         const { provider_id, origin_zone_id, destination_zone_id, ...priceErrors } = rateErrors;
         // On a listed route the weight says which price is replaced, so it can't be left out.
-        if (listed.length > 0 && !price.max_weight_kg.trim()) return { ...priceErrors, max_weight_kg: "Enter the weight." };
+        if (pricesFor(listed, price.collection_type).length > 0 && !price.max_weight_kg.trim()) return { ...priceErrors, max_weight_kg: "Enter the weight." };
         return priceErrors;
       }
       default:
@@ -452,7 +499,7 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
         setListed(prices);
         if (route !== listedRoute) {
           setListedRoute(route);
-          setPrice({ ...price, max_weight_kg: prices[0] ? String(prices[0].max_weight_kg ?? NO_LIMIT) : "" });
+          setPrice({ ...price, max_weight_kg: firstWeight(pricesFor(prices, price.collection_type)) });
         }
         setStep(2);
       });
@@ -462,29 +509,20 @@ function RateWizard({ context, names }: { context: PortalContext; names: ListedN
       setStep(step + 1);
       return;
     }
-    void send([
+    const items = [
       ...(provider === NEW ? providerItems(newProvider.name, newProvider.type, newProvider.modeLabel, price.source) : []),
       ...(origin === NEW ? [{ label: `Place: ${from}`, request: zoneDraft(originId, newOrigin, price.source) }] : []),
       ...(destination === NEW ? [{ label: `Place: ${to}`, request: zoneDraft(destinationId, newDestination, price.source) }] : []),
       { label: `Price: ${transporter}, ${from} to ${to}`, request: rateDraft(rate, listed) },
-    ]);
+    ];
+    void send(items, { ticket, again: AGAIN.price });
   };
 
   return (
     <>
       <Ticket
+        {...ticket}
         hidden={step < STEPS.length - 1}
-        transporter={transporter || "Who carries it?"}
-        route={routeText(start, end)}
-        places={start.name && end.name && start.town !== end.town ? `${start.name} to ${end.name}` : undefined}
-        rows={[
-          ["Price", price.base_cost_kes ? priceText(Number(price.base_cost_kes) || 0, Number(price.cost_per_kg_kes) || 0) : "…"],
-          ["Time", price.est_time || "…"],
-          ["Weight", Number(price.max_weight_kg) ? `Up to ${price.max_weight_kg} kg` : "Any"],
-          ["Sender", price.drop_off_type === "shop_pickup" ? "They come for it" : "Takes it to them"],
-          ["Customer", price.collection_type === "door_delivery" ? "Delivered to their door" : "Collects it"],
-          ["How you know", price.source || "…", true],
-        ]}
       />
       <Panel>
         <h2 ref={heading} tabIndex={-1}>
@@ -642,26 +680,65 @@ function sendErrors(context: PortalContext, source: string): Errors {
   };
 }
 
+const NOTHING_CHANGED = "Change something here first, then send it.";
+
 function ZoneForm({ context, names }: { context: PortalContext; names: ListedNames }) {
+  const [place, setPlace] = useState("");
   const [values, setValues] = useState(EMPTY_ZONE);
+  const [edits, setEdits] = useState<Partial<PlaceDetailValues>>({});
   const [number] = useState(newZoneNumber);
   const [source, setSource] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const { busy, error, send } = useSend(context);
 
+  const zone = names.zones.find(({ id }) => id === place);
+  const listed = useAsync(async () => (zone ? ((await getPlace(zone.id, zone.town)) ?? {}) : {}) as Partial<PlaceDetailValues>, [place]);
+  const current = listed.value ?? {};
+  const details = { phone: "", hours: "", directions: "", ...current, ...edits };
+  const shown: PlaceDetailValues = { phone: details.phone, hours: details.hours, directions: details.directions };
+
   const submit = () => {
-    const found = { ...zoneErrors(values, names.zones), ...sendErrors(context, source) };
+    const changes = changedDetails(shown, current);
+    const found: Errors = { ...(zone ? {} : zoneErrors(values, names.zones)), ...validatePlaceDetails(shown), ...sendErrors(context, source) };
+    if (zone && !found.phone && Object.keys(changes).length === 0) found.phone = NOTHING_CHANGED;
     setErrors(found);
     if (hasErrors(found)) return;
+    const { name, town } = zone ?? { name: values.name.trim(), town: values.town.trim() };
     const id = buildZoneId(values.town, values.type, number);
-    void send([{ label: `Place: ${values.name.trim()}, ${values.town.trim()}`, request: zoneDraft(id, values, source) }]);
+    void send([{ label: `Place: ${name}`, request: zone ? zoneUpdateDraft(zone, changes, source) : zoneDraft(id, values, source, changes) }], {
+      // Many offices already have the town in their name.
+      ticket: { transporter: name.includes(town) ? undefined : town, route: name, rows: sentRows(changes, source) },
+      again: AGAIN.place,
+    });
   };
 
   return (
     <Panel>
       <Form errors={errors} onSubmit={submit}>
-        <ZoneFields values={values} onChange={setValues} errors={errors} zones={names.zones} />
-        <SendFields context={context} source={source} onSource={setSource} errors={errors} busy={busy} error={error} />
+        <PlaceField
+          label="Which town is it in?"
+          name="place"
+          // A town's page on the website links here with its name.
+          startTown={new URLSearchParams(window.location.search).get("town") ?? ""}
+          zones={names.zones}
+          value={place}
+          onChange={(choice) => {
+            setPlace(choice);
+            setEdits({});
+            setErrors({});
+          }}
+          added={{ values, onChange: setValues, errors }}
+        />
+        {place === "" ? null : listed.error ? (
+          <Banner tone="danger">{listed.error}</Banner>
+        ) : listed.loading ? (
+          <Banner>Loading…</Banner>
+        ) : (
+          <>
+            <PlaceDetailFields values={shown} onChange={setEdits} errors={errors} />
+            <SendFields context={context} source={source} onSource={setSource} errors={errors} busy={busy} error={error} />
+          </>
+        )}
       </Form>
     </Panel>
   );
@@ -671,31 +748,117 @@ export function ContributeZone({ context }: RouteProps) {
   return <WithNames context={context}>{(names) => <ZoneForm context={context} names={names} />}</WithNames>;
 }
 
+/** The kinds of parcel transporters most often refuse. */
+const PARCEL_TYPES = ["electronics", "liquids", "perishables", "fragile", "documents"];
+
+const CARRIES_OPTIONS: Option[] = [
+  { value: "accepted", label: "They take it" },
+  { value: "accepted_with_conditions", label: "They take it with conditions" },
+  { value: "not_accepted", label: "They refuse it" },
+  { value: "", label: "Not sure" },
+];
+
 function ProviderForm({ context, names }: { context: PortalContext; names: ListedNames }) {
+  const [choice, setChoice] = useState("");
   const [values, setValues] = useState({ name: "", type: "", modeLabel: "" });
+  const [edits, setEdits] = useState<{ carries: Carries; maxSize?: string }>({ carries: {} });
   const [source, setSource] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const { busy, error, send } = useSend(context);
 
+  const provider = names.providers.find(({ id }) => id === choice);
+  const listed = useAsync(async () => (provider ? await getTransporter(provider.id) : {}), [choice]);
+  const current: Partial<TransporterDetails> = listed.value ?? {};
+  const carries: Carries = { ...carriesOf(current), ...edits.carries };
+  const maxSize = edits.maxSize ?? current.max_size ?? "";
+
   const submit = () => {
-    const found = { ...providerErrors(values.name, values.type, values.modeLabel, names), ...sendErrors(context, source) };
+    const limits = changedLimits(carries, maxSize, current);
+    const found: Errors = {
+      ...(provider ? {} : providerErrors(values.name, values.type, values.modeLabel, names)),
+      ...sendErrors(context, source),
+    };
+    if (provider && Object.keys(limits).length === 0) found.max_size = NOTHING_CHANGED;
+    for (const [type, { answer, condition }] of Object.entries(carries)) {
+      if (answer === "accepted_with_conditions" && !condition?.trim()) found[`${type}_condition`] = "Say what the sender must do.";
+    }
     setErrors(found);
-    if (!hasErrors(found)) void send(providerItems(values.name, values.type, values.modeLabel, source));
+    if (hasErrors(found)) return;
+    void send(
+      provider
+        ? [{ label: `Transporter: ${provider.name}`, request: providerUpdateDraft(provider, limits, source) }]
+        : providerItems(values.name, values.type, values.modeLabel, source, limits),
+      { ticket: { route: provider?.name ?? values.name.trim(), rows: sentRows(limits, source) }, again: AGAIN.transporter },
+    );
   };
 
   return (
     <Panel>
       <Form errors={errors} onSubmit={submit}>
-        <TextField label="Name of the rider group, SACCO or company" name="provider_name" value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} error={errors.name} />
-        <ModeFields
-          modes={names.modes}
-          choice={values.type}
-          onChoice={(type) => setValues({ ...values, type })}
-          newLabel={values.modeLabel}
-          onNewLabel={(modeLabel) => setValues({ ...values, modeLabel })}
-          errors={errors}
+        <ChoiceField
+          label="Which transporter?"
+          name="provider"
+          searchFor="transporters"
+          options={[...names.providers.map(({ id, name }) => ({ value: id, label: name })), { value: NEW, label: "Someone not listed", always: true }]}
+          value={choice}
+          onChange={(next) => {
+            setChoice(next);
+            setEdits({ carries: {} });
+            setErrors({});
+          }}
         />
-        <SendFields context={context} source={source} onSource={setSource} errors={errors} busy={busy} error={error} />
+        {choice === NEW ? (
+          <>
+            <TextField label="Name of the rider group, SACCO or company" name="provider_name" value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} error={errors.name} />
+            <ModeFields
+              modes={names.modes}
+              choice={values.type}
+              onChoice={(type) => setValues({ ...values, type })}
+              newLabel={values.modeLabel}
+              onNewLabel={(modeLabel) => setValues({ ...values, modeLabel })}
+              errors={errors}
+            />
+          </>
+        ) : null}
+        {choice === "" ? null : listed.error ? (
+          <Banner tone="danger">{listed.error}</Banner>
+        ) : listed.loading ? (
+          <Banner>Loading…</Banner>
+        ) : (
+          <>
+            {PARCEL_TYPES.map((type) => {
+              const label = type[0]!.toUpperCase() + type.slice(1);
+              const said = carries[type] ?? { answer: "" };
+              const say = (change: Partial<Carries[string]>) => setEdits({ ...edits, carries: { ...edits.carries, [type]: { ...said, ...change } } });
+              return (
+                <Fragment key={type}>
+                  <ChoiceField label={label} name={type} options={CARRIES_OPTIONS} value={said.answer} onChange={(answer) => say({ answer: answer as Carries[string]["answer"] })} />
+                  {said.answer === "accepted_with_conditions" ? (
+                    <TextField
+                      label={`${label}: what must the sender do?`}
+                      name={`${type}_condition`}
+                      hint="For example: pack it in a box and declare it."
+                      maxLength={150}
+                      value={said.condition ?? ""}
+                      onChange={(event) => say({ condition: event.target.value })}
+                      error={errors[`${type}_condition`]}
+                    />
+                  ) : null}
+                </Fragment>
+              );
+            })}
+            <TextField
+              label="Largest parcel (optional)"
+              name="max_size"
+              hint="For example: 60 × 40 × 40 cm."
+              maxLength={200}
+              value={maxSize}
+              onChange={(event) => setEdits({ ...edits, maxSize: event.target.value })}
+              error={errors.max_size}
+            />
+            <SendFields context={context} source={source} onSource={setSource} errors={errors} busy={busy} error={error} />
+          </>
+        )}
       </Form>
     </Panel>
   );
@@ -717,7 +880,11 @@ function ModeForm({ context, names }: { context: PortalContext; names: ListedNam
     if (!slugId(label)) found.label = "Enter a name with letters.";
     else if (findMode(names.modes, label)) found.label = "This transport type is already listed.";
     setErrors(found);
-    if (!hasErrors(found)) void send([{ label: `Transport type: ${label.trim()}`, request: modeDraft(label, description, source) }]);
+    if (hasErrors(found)) return;
+    void send([{ label: `Transport type: ${label.trim()}`, request: modeDraft(label, description, source) }], {
+      ticket: { route: label.trim(), places: description.trim(), rows: sentRows({}, source) },
+      again: AGAIN.mode,
+    });
   };
 
   return (
@@ -736,24 +903,22 @@ export function ContributeMode({ context }: RouteProps) {
 }
 
 export function ContributionSuccess({ context }: RouteProps) {
+  // Opening the page again forgets what was sent.
+  const again = context.sent?.again ?? AGAIN.price;
   return (
-    <Panel>
-      {context.sentItems.length > 0 ? (
-        <>
-          <p>We sent this for review:</p>
-          <ul>
-            {context.sentItems.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      <p>It goes live as soon as a reviewer approves it.</p>
-      <div className="actions">
-        <Link className="button button-primary" to="/contribute/rate" navigate={context.navigate}>
-          Add another price
-        </Link>
+    <>
+      <div className="stack">
+        <p className="intro">A reviewer will check it before it goes live.</p>
+        <div className="actions">
+          <Link className="button button-primary" to={again.path} navigate={context.navigate}>
+            {again.label}
+          </Link>
+          <a className="link" href="/">
+            Compare prices
+          </a>
+        </div>
       </div>
-    </Panel>
+      {context.sent ? <Ticket {...context.sent.ticket} label="What you sent" /> : null}
+    </>
   );
 }

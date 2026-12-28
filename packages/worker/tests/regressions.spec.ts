@@ -1,6 +1,7 @@
 import { applyD1Migrations, env, reset, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getSubmissionDetails } from "../src/moderation.js";
 import { tokenHash } from "../src/provider-auth.js";
 import { runDailyMaintenance } from "../src/maintenance.js";
 import { reviewer } from "./access.js";
@@ -57,7 +58,8 @@ async function submitAndApprove(target: string, operation: string, payload: Reco
 	const created = await submit(target, operation, payload);
 	expect(created.status).toBe(201);
 	const { id } = (await created.json()) as { id: string };
-	return post(`/review/submissions/${id}/approve`, {}, await reviewer());
+	const current_row = (await getSubmissionDetails(env.itafika, id))?.current_row;
+	return post(`/review/submissions/${id}/approve`, { current_row }, await reviewer());
 }
 
 describe("request handling", () => {
@@ -143,6 +145,47 @@ describe("booking", () => {
 });
 
 describe("moderation", () => {
+	for (const [target, payload, correction] of [
+		["zones", { id: "ZONE_ELD_MAIN", name: "New stage", type: "stage", town: "Eldoret", county: "Uasin Gishu" },
+			"UPDATE zones SET hours = 'weekdays' WHERE id = 'ZONE_ELD_MAIN'"],
+		["providers", { id: "mololine", name: "New name", type: "matatu_sacco" },
+			"UPDATE providers SET max_size = '50 cm' WHERE id = 'mololine'"],
+		["rates", { provider_id: "mololine", origin_zone_id: "ZONE_NBI_CBD_01", destination_zone_id: "ZONE_ELD_MAIN",
+			base_cost_kes: 600, cost_per_kg_kes: 20, est_time: "5 hours", max_weight_kg: null, collection_type: "office_pickup", source: "test" },
+			"UPDATE rates SET base_cost_kes = 550 WHERE provider_id = 'mololine'"],
+	] as const) {
+		it(`keeps stale ${target} updates pending until the reviewer checks the new row`, async () => {
+			const { id } = await (await submit(target, "update", payload)).json() as { id: string };
+			const headers = await reviewer();
+			const path = `/review/submissions/${id}`;
+			const snapshot = async () => (await (await get(path, headers)).json() as { current_row: object }).current_row;
+			const current_row = await snapshot();
+			expect((await post(path + "/approve", {}, headers)).status).toBe(409);
+			await env.itafika.prepare(correction).run();
+			const updated = await snapshot();
+			const conflict = await post(path + "/approve", { current_row }, headers);
+			expect(conflict.status).toBe(409);
+			expect(await errorCode(conflict)).toBe("row_changed");
+			expect(await snapshot()).toEqual(updated);
+			expect(await env.itafika.prepare("SELECT status FROM submissions WHERE id = ?").bind(id).first("status")).toBe("pending");
+			expect(await env.itafika.prepare("SELECT * FROM change_log WHERE submission_id = ?").bind(id).first()).toBeNull();
+			expect((await post(path + "/approve", { current_row: updated }, headers)).status).toBe(200);
+		});
+	}
+
+	it("lets only one of two suggestions replace the same reviewed row", async () => {
+		const headers = await reviewer();
+		const ids = await Promise.all(["A", "B"].map(async name => {
+			const res = await submit("providers", "update", { id: "mololine", name, type: "matatu_sacco" });
+			return (await res.json() as { id: string }).id;
+		}));
+		const current_row = await env.itafika.prepare("SELECT * FROM providers WHERE id = 'mololine'").first();
+		const replies = await Promise.all(ids.map(id => post(`/review/submissions/${id}/approve`, { current_row }, headers)));
+		expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+		expect(await env.itafika.prepare("SELECT count(*) FROM change_log WHERE target = 'providers'").first("count(*)")).toBe(1);
+	});
+
+
 	it("accepts a mode with a null description, as the portal sends", async () => {
 		expect((await submitAndApprove("modes", "create", { id: "tuk_tuk", label: "Tuk-tuk", description: null, source: "desk call" })).status).toBe(200);
 	});

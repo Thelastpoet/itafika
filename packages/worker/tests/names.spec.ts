@@ -52,8 +52,8 @@ describe("GET /v1/listed-price", () => {
 
   it("answers for one route, in one direction", async () => {
     expect((await get(path("busy", "NBI", "KSM"))).body.prices).toEqual([
-      { base_cost_kes: 350, cost_per_kg_kes: 0, max_weight_kg: 7 },
-      { base_cost_kes: 0, cost_per_kg_kes: 29, max_weight_kg: null },
+      { base_cost_kes: 350, cost_per_kg_kes: 0, max_weight_kg: 7, collection_type: "office_pickup" },
+      { base_cost_kes: 0, cost_per_kg_kes: 29, max_weight_kg: null, collection_type: "office_pickup" },
     ]);
     expect((await get(path("busy", "ATHI", "NBI"))).body.prices).toEqual([]);
   });

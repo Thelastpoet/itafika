@@ -1,11 +1,15 @@
 import type { Submission } from "@itafika/core";
+import type { TicketProps } from "./ticket.js";
 
+import { matchesSearch } from "./choices.js";
 import { ZONE_TYPE_OPTIONS } from "./constants.js";
 import { priceText, routeText, weightText, zoneName } from "./format.js";
 import { findRate } from "./submissions.js";
 import type { ProviderRow, RateRow, ReferenceData, ZoneRow } from "./types.js";
 
 export interface ReviewSummary {
+  /** Exact reference row used to show the proposed changes. */
+  currentRow?: object;
   title: string;
   price: string;
   /** Short facts about the suggestion, one per line. */
@@ -24,7 +28,6 @@ const RATE_FIELDS: Array<[label: string, show: (rate: RateRow) => string]> = [
   ["Price", (rate) => priceText(rate.base_cost_kes, rate.cost_per_kg_kes)],
   ["Time", (rate) => rate.est_time],
   ["Sending", (rate) => (rate.drop_off_type === "shop_pickup" ? "fetched from the sender" : "taken to the office")],
-  ["Collection", (rate) => collectionText(rate)],
 ];
 
 /** What approving would change. Anything the suggestion leaves out stays as it is. */
@@ -39,6 +42,30 @@ function collectionText(rate: RateRow): string {
 
 const EMPTY: ReviewSummary = { title: "", price: "", lines: [], changes: [], others: [], problem: null };
 
+const FIELD_NAMES: Record<string, string> = {
+  phone: "Phone",
+  hours: "Opening hours",
+  directions: "How to find it",
+  accepted: "Takes",
+  accepted_with_conditions: "Takes with conditions",
+  not_accepted: "Refuses",
+  max_size: "Largest parcel",
+};
+const fieldName = (field: string) => FIELD_NAMES[field] ?? field.replaceAll("_", " ");
+/** Kinds of parcel are stored as "electronics;liquids", or as "fragile:Pack it well" when there is a condition. */
+const shown = (value: unknown, field?: string) =>
+  field === "accepted_with_conditions" ? text(value).replaceAll(/(^|;)(\w+):/g, (_, start, type) => `${start && ". "}${type}: `) : text(value).replaceAll(";", ", ");
+const extras = (payload: Submission["payload"]) =>
+  Object.keys(FIELD_NAMES)
+    .filter((field) => payload[field])
+    .map((field) => `${FIELD_NAMES[field]}: ${shown(payload[field], field)}`);
+
+/** What someone sent, for the ticket on the thank-you page. */
+export const sentRows = (details: Record<string, string | null>, source: string): TicketProps["rows"] => [
+  ...Object.entries(details).map(([field, value]): TicketProps["rows"][number] => [fieldName(field), value === null ? "Removed" : shown(value, field), field !== "phone"]),
+  ["How you know", source, true],
+];
+
 /** Everything a reviewer needs to decide, in plain words. `waiting` finds new places sent along with a price. */
 export function summarize(submission: Submission, reference: ReferenceData, waiting: readonly Submission[]): ReviewSummary {
   const { target, operation, payload } = submission;
@@ -52,8 +79,8 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
   const placeType = ZONE_TYPE_OPTIONS.find(({ value }) => value === payload.type)?.label.toLowerCase() ?? "place";
   const transport = reference.modes.find(({ id }) => id === payload.type)?.label ?? text(payload.type);
   const lines = {
-    zones: [`New ${placeType} in ${text(payload.town)}, ${text(payload.county)} county`],
-    providers: [`New transporter (${transport})`],
+    zones: [`New ${placeType} in ${text(payload.town)}, ${text(payload.county)} county`, ...extras(payload)],
+    providers: [`New transporter (${transport})`, ...extras(payload)],
     modes: ["New transport type", text(payload.description)],
   }[target].filter(Boolean);
   if (operation === "create") {
@@ -62,12 +89,35 @@ export function summarize(submission: Submission, reference: ReferenceData, wait
   return {
     ...EMPTY,
     title,
+    currentRow: current,
     lines: [`Correction to a ${kind}`],
     changes: Object.entries(payload)
       .filter(([field, value]) => text(current?.[field]) !== text(value))
-      .map(([field, value]) => `${field.replaceAll("_", " ")}: ${text(current?.[field]) || "blank"} → ${text(value) || "blank"}`),
+      .map(([field, value]) => `${fieldName(field)}: ${shown(current?.[field], field) || "blank"} → ${shown(value, field) || "blank"}`),
     problem: current ? null : `We no longer list this ${kind}.`,
   };
+}
+
+/** Listed prices that match every word, for finding one to remove. */
+export function searchRates(reference: ReferenceData, query: string): Array<{ rate: RateRow; title: string; price: string; lines: string[] }> {
+  if (!query.trim()) return [];
+  const zones = new Map(reference.zones.map((zone) => [zone.id, zone]));
+  const providers = new Map(reference.providers.map((provider) => [provider.id, provider.name]));
+  return reference.rates
+    .map((rate) => {
+      const from = zones.get(rate.origin_zone_id) ?? { name: rate.origin_zone_id, town: rate.origin_zone_id };
+      const to = zones.get(rate.destination_zone_id) ?? { name: rate.destination_zone_id, town: rate.destination_zone_id };
+      return {
+        rate,
+        title: routeText(from, to),
+        price: priceText(rate.base_cost_kes, rate.cost_per_kg_kes),
+        lines: [
+          `${providers.get(rate.provider_id) ?? rate.provider_id}, ${weightText(rate.max_weight_kg)}, ${collectionText(rate)}`,
+          `From ${from.name} to ${to.name}`,
+        ],
+      };
+    })
+    .filter(({ title, lines }) => matchesSearch([title, ...lines].join(" "), query));
 }
 
 function summarizeRate(submission: Submission, reference: ReferenceData, waiting: readonly Submission[]): ReviewSummary {
@@ -105,6 +155,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
           other.provider_id === row.provider_id &&
           other.origin_zone_id === row.origin_zone_id &&
           other.destination_zone_id === row.destination_zone_id &&
+          other.collection_type === row.collection_type &&
           (other.max_weight_kg ?? Infinity) < (row.max_weight_kg ?? Infinity),
       ),
   );
@@ -116,6 +167,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
   else if (submission.operation === "update" && !current) problem = "We no longer list a price for this route and weight, so there is nothing to correct.";
 
   return {
+    currentRow: current,
     title: routeText(places(from), places(to)),
     price: priceText(rate.base_cost_kes, rate.cost_per_kg_kes),
     lines: [
@@ -133,7 +185,7 @@ function summarizeRate(submission: Submission, reference: ReferenceData, waiting
         const name = reference.providers.find((provider) => provider.id === row.provider_id)?.name ?? row.provider_id;
         // The same transporter can serve two places in one town.
         const where = row.provider_id === rate.provider_id ? ` to ${zoneName(reference, row.destination_zone_id)}` : "";
-        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)} (${weightText(row.max_weight_kg)})`;
+        return `${name}${where} ${priceText(row.base_cost_kes, row.cost_per_kg_kes)} (${weightText(row.max_weight_kg)}${row.collection_type === "door_delivery" ? ", to the door" : ""})`;
       }))],
     problem,
   };

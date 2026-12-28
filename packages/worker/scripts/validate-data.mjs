@@ -13,7 +13,9 @@ const dropOffTypes = new Set(["", "office_drop_off", "shop_pickup"]);
 // Your own lists can use your own ids. The website still asks for ZONE_<TOWN>_<KIND>_<number>.
 const zoneIdRe = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const packageTypesRe = /^[a-z][a-z0-9_]*(;[a-z][a-z0-9_]*)*$/;
+const conditionRe = /^[a-z][a-z0-9_]*\s*:\s*\S/;
 const modeIdRe = /^[a-z][a-z0-9_]*$/;
+const phoneRe = /^0\d{9}$/;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
 
 function readCsv(file) {
@@ -99,6 +101,12 @@ for (const [index, row] of zones.entries()) {
   const lat = row.lat === "" ? null : parseNumber(row.lat, `${context} lat`, errors);
   const lng = row.lng === "" ? null : parseNumber(row.lng, `${context} lng`, errors);
   if ((lat === null) !== (lng === null)) errors.push(`${context}: lat and lng must both be set or both be blank`);
+  if (row.phone && !phoneRe.test(row.phone)) errors.push(`${context}: invalid phone "${row.phone}" (use ten digits starting with 0)`);
+  for (const field of ["directions_checked_on", "phone_checked_on", "hours_checked_on"]) {
+    if (row[field] && !dateRe.test(row[field])) errors.push(`${context}: invalid ${field} "${row[field]}", expected YYYY-MM-DD`);
+  }
+  // One date for every detail made old ones look new (ADR 0042), so a list that still has it must be split.
+  if (row.checked_on) errors.push(`${context}: use directions_checked_on, phone_checked_on and hours_checked_on instead of checked_on`);
 }
 
 const providerIds = new Set();
@@ -116,9 +124,18 @@ for (const [index, row] of providers.entries()) {
   if (row.type && !modeIds.has(row.type)) errors.push(`${context}: unknown mode "${row.type}" (add it to modes.csv)`);
   // Optional per ADR 0021: an asserted value, omitted rather than guessed.
   parseNumber(row.reliability_score, `${context} reliability_score`, errors, { min: 0, max: 1, allowBlank: true });
-  if (row.not_accepted && !packageTypesRe.test(row.not_accepted)) {
-    errors.push(`${context}: invalid not_accepted "${row.not_accepted}" (use types like electronics;liquids)`);
+  for (const field of ["not_accepted", "accepted"]) {
+    if (row[field] && !packageTypesRe.test(row[field])) {
+      errors.push(`${context}: invalid ${field} "${row[field]}" (use types like electronics;liquids)`);
+    }
   }
+  const conditions = row.accepted_with_conditions?.split(";") ?? [];
+  if (row.accepted_with_conditions && !conditions.every((part) => conditionRe.test(part.trim()))) {
+    errors.push(`${context}: invalid accepted_with_conditions "${row.accepted_with_conditions}" (use fragile:Pack it in a box;liquids:Declare them)`);
+  }
+  const types = [...(row.not_accepted?.split(";") ?? []), ...(row.accepted?.split(";") ?? []), ...conditions.map((part) => part.split(":")[0].trim())].filter(Boolean);
+  const repeated = types.filter((type, i) => types.indexOf(type) !== i);
+  if (repeated.length) errors.push(`${context}: ${repeated.join(", ")} is in more than one list`);
 }
 
 const rateKeys = new Set();
@@ -139,11 +156,15 @@ for (const [index, row] of rates.entries()) {
 
   if (!dropOffTypes.has(row.drop_off_type ?? "")) errors.push(`${context}: invalid drop_off_type "${row.drop_off_type}"`);
 
+  if (row.checked_on && !dateRe.test(row.checked_on)) {
+    errors.push(`${context}: invalid checked_on "${row.checked_on}", expected YYYY-MM-DD`);
+  }
+
   if (row.provider_id && !providerIds.has(row.provider_id)) errors.push(`${context}: unknown provider_id "${row.provider_id}"`);
   if (row.origin_zone_id && !zoneIds.has(row.origin_zone_id)) errors.push(`${context}: unknown origin_zone_id "${row.origin_zone_id}"`);
   if (row.destination_zone_id && !zoneIds.has(row.destination_zone_id)) errors.push(`${context}: unknown destination_zone_id "${row.destination_zone_id}"`);
 
-  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}:${Number(row.max_weight_kg)}`;
+  const key = `${row.provider_id}:${row.origin_zone_id}:${row.destination_zone_id}:${Number(row.max_weight_kg)}:${row.collection_type}`;
   if (rateKeys.has(key)) errors.push(`${context}: duplicate rate for ${key}`);
   rateKeys.add(key);
 
